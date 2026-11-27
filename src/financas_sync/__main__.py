@@ -21,6 +21,8 @@ from financas_sync.config import ConfigError, load_config, resolve_config_dir, s
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
 from financas_sync.domain import Account, BankItem, Bill, Investment, Transaction, money
 from financas_sync.health import Health, check_health
+from financas_sync.markdown import MarkdownError, replace_generated_block
+from financas_sync.monthly import month_markdown, month_report, month_title
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -54,6 +56,8 @@ CONFIG_DIR = resolve_config_dir(ENV_FILE, os.environ, default=PROJECT_ROOT)
 PLANNING_PATH = CONFIG_DIR / "planejamento.toml"
 CATEGORIES_PATH = CONFIG_DIR / "categorias.toml"
 REVIEWS_PATH = CONFIG_DIR / "revisoes.toml"
+# Month notes live next to the config folder (the vault's finance folder); without a config dir, in data/.
+NOTES_DIR = CONFIG_DIR.parent if CONFIG_DIR != PROJECT_ROOT else DATA_DIR
 LAST_SYNC_KEY = "last_sync"
 SYNCED_AT_KEY = "synced_at"
 
@@ -92,6 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
     simulation.add_argument("--entrada", action="store_true", help="É dinheiro entrando")
     simulation.add_argument("--meses", type=int, default=12)
     simulation.add_argument("--json", action="store_true", help="Saída em JSON")
+    month = commands.add_parser("mes", help="Resumo do mês em Markdown (com --gravar, vai pra nota do mês no vault)")
+    month.add_argument("mes", nargs="?", default=None, help="YYYY-MM (padrão: o mês atual)")
+    month.add_argument("--gravar", action="store_true", help="Grava entre os marcadores da nota YYYY-MM.md")
+    month.add_argument("--json", action="store_true", help="Saída em JSON")
     review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
     review.add_argument("chave")
     review.add_argument("categoria")
@@ -329,6 +337,32 @@ def run_rule(args: argparse.Namespace) -> None:
         raise UsageError("A regra não pega nada no histórico, então não gravei. Confira o padrão com --testar.")
 
 
+def run_month(label: str | None, save: bool, as_json: bool) -> None:
+    today = date.today()
+    label = label or today.strftime("%Y-%m")
+    try:
+        cycle = month_cycle(date.fromisoformat(f"{label}-01"))
+    except ValueError as error:
+        raise UsageError(f"Mês inválido: {label} (use YYYY-MM).") from error
+    if cycle.start > today:
+        raise UsageError(f"{label} ainda não começou: use `financas projecao` pra meses futuros.")
+    inputs = load_inputs()
+    report = month_report(inputs.builder(min(today, cycle.end)), label)
+    if as_json:
+        print(dump_json(report))
+        return
+    text = month_markdown(report, datetime.now(), inputs.synced_at)
+    if not save:
+        print(text)
+        return
+    path = NOTES_DIR / f"{label}.md"
+    try:
+        replace_generated_block(path, text, title=month_title(label))
+    except MarkdownError as error:
+        raise UsageError(str(error)) from error
+    print(f"Resumo de {label} gravado em {path}")
+
+
 def run_confirm(item: str, month: str, cancel: bool) -> None:
     try:
         date.fromisoformat(f"{month}-01")
@@ -377,6 +411,8 @@ def main(argv: list[str] | None = None) -> int:
             run_simulation(args)
         elif args.command == "projecao":
             run_projection(args.meses, args.json, args.hoje, args.detalhe)
+        elif args.command == "mes":
+            run_month(args.mes, args.gravar, args.json)
         elif args.command == "regra":
             run_rule(args)
         elif args.command == "confirmar":

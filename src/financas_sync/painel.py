@@ -13,7 +13,7 @@ from financas_sync.bills import (
     is_card_payment,
     is_installment,
 )
-from financas_sync.categorize import Categorizer, Review, direction_of, spend_amount
+from financas_sync.categorize import Categorization, Categorizer, Review, direction_of, spend_amount
 from financas_sync.confirmations import Confirmation, state_of
 from financas_sync.domain import Account, Bill, Transaction, month_label
 from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
@@ -216,6 +216,22 @@ class PainelBuilder:
     @property
     def planning(self) -> Planning:
         return self._planning
+
+    @property
+    def accounts(self) -> dict[str, Account]:
+        return dict(self._accounts)
+
+    @property
+    def transactions(self) -> list[Transaction]:
+        return list(self._transactions)
+
+    @property
+    def bills(self) -> list[Bill]:
+        return list(self._bills)
+
+    def categorize(self, transaction: Transaction) -> Categorization:
+        account = self._accounts[transaction.account_id]
+        return self._categorizer.categorize(transaction, self.nickname(account), account.is_card)
 
     def cash_balance(self) -> Decimal:
         return sum((account.balance for account in self._accounts.values() if not account.is_card), ZERO)
