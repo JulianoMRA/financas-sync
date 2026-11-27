@@ -1,6 +1,6 @@
 # financas-sync
 
-Puxa contas, saldos, transações e faturas do Meu Pluggy (Open Finance) e gera um relatório em Markdown pro vault Segundo Cérebro.
+Puxa do Meu Pluggy (Open Finance), por banco: validade do consentimento, contas e cartões com saldos, transações e faturas, investimentos com as movimentações do período, e empréstimos. Gera um relatório em Markdown pro vault Segundo Cérebro.
 
 ## Setup
 1. Conectar os bancos em https://meu.pluggy.ai.

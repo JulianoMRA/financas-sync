@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(PROJECT_ROOT / ".env", os.environ)
         client = PluggyClient(config.client_id, config.client_secret)
-        accounts = collect(client, config.item_ids, date_from, date_to)
+        items = collect(client, config.item_ids, date_from, date_to)
     except (ConfigError, PluggyError) as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1
@@ -37,11 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     output_dir.mkdir(exist_ok=True)
     base_name = f"export-{date_from.isoformat()}_{date_to.isoformat()}"
     (output_dir / f"{base_name}.json").write_text(
-        json.dumps([asdict(account) for account in accounts], ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps([asdict(item) for item in items], ensure_ascii=False, indent=2), encoding="utf-8"
     )
     report_path = output_dir / f"{base_name}.md"
-    report_path.write_text(render_report(date_from, date_to, accounts), encoding="utf-8")
-    print(f"{summarize(accounts)}. Relatório: {report_path}")
+    report_path.write_text(render_report(date_from, date_to, items), encoding="utf-8")
+    print(f"{summarize(items)}. Relatório: {report_path}")
     return 0
 
 
