@@ -1,4 +1,5 @@
 import json
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -13,8 +14,19 @@ JsonObject = dict[str, Any]
 Transport = Callable[[str, str, dict[str, str], JsonObject | None], JsonObject]
 
 
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+RETRY_ATTEMPTS = 3
+
+
 class PluggyError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def retryable(self) -> bool:
+        # No status means the request never got an answer (network down, timeout).
+        return self.status is None or self.status in RETRYABLE_STATUSES
 
 
 def urllib_transport(method: str, url: str, headers: dict[str, str], body: JsonObject | None) -> JsonObject:
@@ -25,12 +37,31 @@ def urllib_transport(method: str, url: str, headers: dict[str, str], body: JsonO
         method=method,
         headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": USER_AGENT, **headers},
     )
+    endpoint = f"{method} {url.split('?')[0]}"
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
-        raise PluggyError(f"{method} {url.split('?')[0]} retornou {error.code}: {detail}") from error
+        raise PluggyError(f"{endpoint} retornou {error.code}: {detail}", status=error.code) from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise PluggyError(f"{endpoint} falhou: {error}") from error
+
+
+def retrying(transport: Transport, attempts: int = RETRY_ATTEMPTS, sleep: Callable[[float], None] = time.sleep) -> Transport:
+    """Retries rate limits, server errors and network failures, waiting 1s, 2s, 4s... between attempts."""
+
+    def call(method: str, url: str, headers: dict[str, str], body: JsonObject | None) -> JsonObject:
+        for attempt in range(1, attempts + 1):
+            try:
+                return transport(method, url, headers, body)
+            except PluggyError as error:
+                if not error.retryable or attempt == attempts:
+                    raise
+                sleep(float(2 ** (attempt - 1)))
+        raise AssertionError("unreachable")
+
+    return call
 
 
 class PluggyClient:
@@ -38,7 +69,7 @@ class PluggyClient:
         self,
         client_id: str,
         client_secret: str,
-        transport: Transport = urllib_transport,
+        transport: Transport = retrying(urllib_transport),
         base_url: str = BASE_URL,
     ) -> None:
         self._client_id = client_id

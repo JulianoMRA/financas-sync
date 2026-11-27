@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from financas_sync.pluggy_client import PluggyClient, PluggyError
+from financas_sync.pluggy_client import PluggyClient, PluggyError, retrying
 
 JsonObject = dict[str, Any]
 
@@ -129,3 +129,48 @@ def test_should_list_bills_of_credit_account() -> None:
 
     assert bills == [{"id": "bill-1", "totalAmount": 100.0}]
     assert transport.calls[1][1] == "https://api.test/bills?accountId=acc-card&page=1"
+
+
+class FlakyTransport:
+    def __init__(self, outcomes: list[JsonObject | PluggyError]) -> None:
+        self._outcomes = list(outcomes)
+        self.calls = 0
+
+    def __call__(self, method: str, url: str, headers: dict[str, str], body: JsonObject | None) -> JsonObject:
+        self.calls += 1
+        outcome = self._outcomes.pop(0)
+        if isinstance(outcome, PluggyError):
+            raise outcome
+        return outcome
+
+
+def test_should_retry_rate_limits_and_server_errors_with_growing_waits() -> None:
+    waits: list[float] = []
+    flaky = FlakyTransport([PluggyError("limite", status=429), PluggyError("fora do ar", status=503), {"ok": True}])
+
+    response = retrying(flaky, attempts=3, sleep=waits.append)("GET", "https://api.test/x", {}, None)
+
+    assert response == {"ok": True}
+    assert flaky.calls == 3
+    assert waits == [1.0, 2.0]
+
+
+def test_should_retry_network_failures() -> None:
+    flaky = FlakyTransport([PluggyError("sem rede"), {"ok": True}])
+
+    assert retrying(flaky, attempts=2, sleep=lambda _: None)("GET", "https://api.test/x", {}, None) == {"ok": True}
+
+
+def test_should_not_retry_client_errors() -> None:
+    flaky = FlakyTransport([PluggyError("proibido", status=403), {"ok": True}])
+
+    with pytest.raises(PluggyError, match="proibido"):
+        retrying(flaky, attempts=3, sleep=lambda _: None)("GET", "https://api.test/x", {}, None)
+    assert flaky.calls == 1
+
+
+def test_should_give_up_after_the_last_attempt() -> None:
+    flaky = FlakyTransport([PluggyError("fora", status=500), PluggyError("fora", status=500)])
+
+    with pytest.raises(PluggyError, match="fora"):
+        retrying(flaky, attempts=2, sleep=lambda _: None)("GET", "https://api.test/x", {}, None)
