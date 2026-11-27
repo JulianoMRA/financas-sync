@@ -3,10 +3,11 @@ from decimal import Decimal
 from typing import Any
 
 from financas_sync.bills import card_due_date
-from financas_sync.cashflow import CashFlow, cash_flow
+from financas_sync.cashflow import CashFlow, cash_flow, pay_date
 from financas_sync.categorize import Categorizer
-from financas_sync.painel import PainelBuilder
+from financas_sync.painel import PainelBuilder, month_cycle
 from financas_sync.planning import CardConfig, parse_planning
+from financas_sync.projection import project
 from tests.test_painel import (
     BASE_PLANNING,
     BASE_TRANSACTIONS,
@@ -78,3 +79,29 @@ def test_should_place_the_reserve_on_its_day() -> None:
     assert ("Reserva (caixinha)", date(2027, 1, 10), Decimal("-200.00")) in [
         (event.name, event.on, event.amount) for event in result.events
     ]
+
+
+def test_should_end_where_the_projection_ends_except_card_charges_paid_after_the_horizon() -> None:
+    overrides = {
+        "orcamento": [{"de": "2027-01", "limites": [{"nome": "Alimentação", "valor": 300}]}],
+        "planejado": [{"nome": "Roupa", "valor": 300, "data": "2027-02-20", "cartao": "Nubank Gold"}],
+    }
+    builder = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        BASE_TRANSACTIONS,
+        [INTER_CLOSED],
+        parse_planning({**BASE_PLANNING, **overrides}),
+        Categorizer(CATEGORIES, []),
+        date(2026, 12, 10),
+    )
+    until = date(2027, 3, 31)
+    painel = builder.build()
+    rows = project(builder, 3).rows
+    last_month = builder.pending_agenda(month_cycle(until))
+    paid_later = -sum((item.amount for item in last_month if item.card and pay_date(builder.planning, item) > until), Decimal("0"))
+
+    budgets = sum((row.budget for row in rows), Decimal("0")) + max(painel.limits_free or Decimal("0"), Decimal("0"))
+    end = cash_flow(builder, until).events[-1].balance
+
+    assert paid_later > 0
+    assert end - budgets - paid_later == rows[-1].carry
