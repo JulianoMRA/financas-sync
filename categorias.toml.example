@@ -1,0 +1,21 @@
+# Copie para categorias.toml (fora do git).
+variaveis = ["Alimentação", "Transporte", "Lazer", "Compras", "Saúde", "Outros"]
+
+# A primeira regra que bater vence. Opcionais: valor (exato), tipo ("entrada"/"saida"), conta (apelido).
+# categoria = "revisar" força a lista "a revisar".
+[[regra]]
+padrao = "Pagamento de fatura"
+categoria = "Ignorar"
+
+[[regra]]
+padrao = "NOME DE ALGUEM"
+categoria = "revisar"
+
+[pluggy]
+"Same person transfer" = "Ignorar"
+"Investments" = "Ignorar"
+"Credit card payment" = "Ignorar"
+"Eating out" = "Alimentação"
+"Taxi and ride-hailing" = "Transporte"
+"Pharmacy" = "Saúde"
+"Shopping" = "Compras"

@@ -1,0 +1,63 @@
+# Copie para planejamento.toml (fora do git) e preencha.
+# padrao: regex na descrição e no nome de quem paga/recebe. Com padrao, o item só conta como
+# realizado quando a transação aparece (valor com tolerância de 10%); sem padrao, vale a data.
+# de/ate: meses YYYY-MM em que o item vale.
+
+[ciclo]
+dia_previsto = 28
+
+[apelidos]
+"Nu Pagamentos" = "Nubank"
+
+[[cartao]]
+numero = "1234"
+apelido = "Cartao principal"
+vencimento = 22
+fechamento = 15
+
+[[cartao]]
+numero = "5678"
+apelido = "Cartao antigo"
+vencimento = 1
+fechamento = 24
+legado = true  # sem gasto novo: entra a fatura que fecha no ciclo
+
+[[entrada]]
+nome = "Salario"
+valor = 1000.00
+padrao = "NOME DA FONTE PAGADORA"
+inicia_ciclo = true
+
+[[entrada]]
+nome = "Ajuda mensal"
+valor = 300.00
+dia = 20
+padrao = "NOME DE QUEM ENVIA"
+
+[[saida]]
+nome = "Conta fixa por Pix"
+valor = 100.00
+dia = 10
+ate = "2027-06"
+
+[[assinatura]]
+nome = "Streaming"
+valor = 30.00
+cartao = "Cartao principal"
+padrao = "STREAMING"
+
+[[reserva]]
+de = "2027-01"
+valor = 200.00
+
+[[orcamento]]
+de = "2027-01"
+limites = [
+  { nome = "Alimentação", valor = 200 },
+  { nome = "Outros + Saúde", valor = 100, categorias = ["Outros", "Saúde"] },
+]
+
+[[planejado]]
+nome = "Compra planejada"
+valor = 150.00
+data = "2026-12-16"

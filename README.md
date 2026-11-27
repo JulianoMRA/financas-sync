@@ -1,19 +1,31 @@
 # financas-sync
 
-Puxa do Meu Pluggy (Open Finance), por banco: validade do consentimento, contas e cartões com saldos, transações e faturas, investimentos com as movimentações do período, e empréstimos. Gera um relatório em Markdown pro vault Segundo Cérebro.
+Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões, transações, faturas, investimentos e empréstimos dos bancos conectados, guarda num SQLite local e responde no terminal: quanto ainda dá pra gastar no ciclo, o que falta acontecer, gasto por categoria contra o limite e como estão as faturas.
 
 ## Setup
 1. Conectar os bancos em https://meu.pluggy.ai.
 2. Em https://dashboard.pluggy.ai: Applications > sua aplicação > Demo > Connect Account > MeuPluggy. Cada banco vira um item; copiar o id de cada um em "Connected Items".
 3. `cp .env.example .env` e preencher Client ID, Client Secret e os itemIds.
-4. `python -m venv .venv` e `.venv/Scripts/python.exe -m pip install -e ".[dev]"`.
+4. `cp planejamento.toml.example planejamento.toml` e `cp categorias.toml.example categorias.toml`, e preencher. Os dois ficam fora do git.
+5. `python -m venv .venv` e `.venv/Scripts/python.exe -m pip install -e ".[dev]"`.
 
 ## Uso
 ```
-.venv/Scripts/python.exe -m financas_sync                         # mês atual até hoje
-.venv/Scripts/python.exe -m financas_sync --de 2026-11-01 --ate 2026-11-30
+.venv/Scripts/financas sync                        # 12 meses na primeira vez; depois, desde o último sync menos 35 dias
+.venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do ciclo
+.venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
+.venv/Scripts/financas revisar <chave> <categoria> --nota "..."
+.venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
+.venv/Scripts/financas export --de 2026-11-01 --ate 2026-11-30   # relatório bruto antigo (Markdown e JSON)
 ```
-Saída em `data/` (fora do git): `export-<de>_<ate>.json` (bruto) e `.md` (relatório).
+Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` vão pro `revisoes.toml` (fora do git).
+
+## Como o painel calcula
+- **Ciclo:** começa no dia em que cai a entrada marcada com `inicia_ciclo` (o padrão dela é procurado no extrato) e vai até a véspera do próximo `dia_previsto`. Sem a entrada no extrato, usa o dia previsto.
+- **Livre no caixa:** saldo das contas + entradas que faltam no ciclo - saídas, assinaturas e gastos planejados que faltam - cartões - reserva que falta aplicar. Cartão normal entra inteiro (gasto no cartão desconta na hora). Cartão `legado` entra com a fatura que fecha dentro do ciclo (a fatura de novembro, que vence em 01/12, pesa no ciclo de novembro).
+- **Próximo ciclo:** o livre de agora + tudo que está previsto pro ciclo seguinte.
+- **Pode gastar:** o menor entre o livre no caixa, o que resta dos limites por categoria e o fim do próximo ciclo (gastar agora tira dos dois ciclos). Negativo vira "Sem margem: faltam R$ X".
+- **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 
 ## Testes
 ```
@@ -22,5 +34,6 @@ Saída em `data/` (fora do git): `export-<de>_<ate>.json` (bruto) e `.md` (relat
 
 ## Notas
 - Transações via `GET /v2/transactions` (cursor). O `/transactions` antigo retorna 410 pra aplicações novas.
-- A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias.
-- O Meu Pluggy atualiza os dados a cada 24h.
+- `billForecastDate` é o mês do fechamento: quando o cartão vence antes do dia em que fecha (ex.: fecha 24, vence 1), a fatura vence no mês seguinte.
+- Transação pendente pode mudar de id quando é lançada; por isso o sync reescreve a janela inteira de cada conta.
+- A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias. O Meu Pluggy atualiza os dados a cada 24h.
