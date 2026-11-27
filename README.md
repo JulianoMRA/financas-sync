@@ -22,6 +22,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas simular "Freela" 800 --entrada --data 2027-03-10
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
 .venv/Scripts/financas mes [YYYY-MM] [--gravar]        # resumo do mês em Markdown; --gravar escreve na nota do mês
+.venv/Scripts/financas plano [--gravar]               # o planejamento.toml em Markdown; --gravar escreve no visao-geral.md
 .venv/Scripts/financas confirmar "<item>" <YYYY-MM> [--cancelar]
 .venv/Scripts/financas regra "<padrao>" <categoria> [--tipo entrada|saida] [--conta X] [--valor N] [--primeiro] [--testar]
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
@@ -62,6 +63,7 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 
 ## Notas do vault
 - `financas mes --gravar` escreve o resumo do mês (fixos e situação, entradas, gasto por categoria, faturas, pendências) em `YYYY-MM.md`, na pasta-mãe do `FINANCAS_CONFIG_DIR`.
+- `financas plano --gravar` faz o mesmo com o plano (entradas, saídas, assinaturas, cartões, reserva, limites, gastos planejados) no `visao-geral.md`: o TOML é a fonte, a nota só mostra.
 - Só o trecho entre `<!-- financas:inicio ... -->` e `<!-- financas:fim -->` é reescrito; o resto da nota (contexto, decisões) fica intacto. Sem marcadores, o bloco entra logo abaixo do título. Marcador quebrado ou repetido: o comando recusa em vez de adivinhar.
 
 ## Validação

@@ -23,6 +23,7 @@ from financas_sync.domain import Account, BankItem, Bill, Investment, Transactio
 from financas_sync.health import Health, check_health
 from financas_sync.markdown import MarkdownError, replace_generated_block
 from financas_sync.monthly import month_markdown, month_report, month_title
+from financas_sync.plan_markdown import plan_markdown
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -100,6 +101,9 @@ def build_parser() -> argparse.ArgumentParser:
     month.add_argument("mes", nargs="?", default=None, help="YYYY-MM (padrão: o mês atual)")
     month.add_argument("--gravar", action="store_true", help="Grava entre os marcadores da nota YYYY-MM.md")
     month.add_argument("--json", action="store_true", help="Saída em JSON")
+    plan = commands.add_parser("plano", help="O planejamento.toml em Markdown (com --gravar, vai pro visao-geral.md)")
+    plan.add_argument("--gravar", action="store_true", help="Grava entre os marcadores da nota")
+    plan.add_argument("--nota", default="visao-geral.md", help="Nota de destino (padrão: visao-geral.md)")
     review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
     review.add_argument("chave")
     review.add_argument("categoria")
@@ -363,6 +367,19 @@ def run_month(label: str | None, save: bool, as_json: bool) -> None:
     print(f"Resumo de {label} gravado em {path}")
 
 
+def run_plan(save: bool, note: str) -> None:
+    text = plan_markdown(load_planning(require_file(PLANNING_PATH)), date.today())
+    if not save:
+        print(text)
+        return
+    path = NOTES_DIR / note
+    try:
+        replace_generated_block(path, text, title="Finanças · Visão geral")
+    except MarkdownError as error:
+        raise UsageError(str(error)) from error
+    print(f"Plano gravado em {path}")
+
+
 def run_confirm(item: str, month: str, cancel: bool) -> None:
     try:
         date.fromisoformat(f"{month}-01")
@@ -413,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
             run_projection(args.meses, args.json, args.hoje, args.detalhe)
         elif args.command == "mes":
             run_month(args.mes, args.gravar, args.json)
+        elif args.command == "plano":
+            run_plan(args.gravar, args.nota)
         elif args.command == "regra":
             run_rule(args)
         elif args.command == "confirmar":
