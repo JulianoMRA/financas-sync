@@ -14,6 +14,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas sync                        # 12 meses na primeira vez; depois, desde o último sync menos 35 dias
 .venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
 .venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
+.venv/Scripts/financas projecao [--meses 12] [--detalhe]   # mês a mês: entradas, saídas, limites, folga e acumulado
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
 .venv/Scripts/financas confirmar "<item>" <YYYY-MM> [--cancelar]
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
@@ -31,6 +32,12 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 - **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
+
+## Como a projeção calcula
+- Começa da sobra no fim do mês atual (o livre no caixa do painel, menos o que resta dos limites do mês).
+- Cada mês seguinte usa a mesma conta do "mês seguinte" do painel: entradas e saídas do planejamento ativas no mês, gastos planejados, fatura do cartão legado no mês em que fecha (as parcelas futuras vêm do Pluggy), reserva e limites.
+- **Folga** = entradas - saídas - limites. **Acumulado** = sobra inicial + soma das folgas. O ponto mais baixo é o mês com o menor acumulado.
+- Cartão normal não aparece nos meses futuros: ele já entra inteiro no caixa do mês atual, e o gasto novo é coberto pelos limites.
 
 ## Validação
 Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digitação), campo obrigatório faltando, mês fora de `YYYY-MM`, dia fora de 1 a 31, valor que não é positivo e regex inválida. Os erros saem todos juntos, com o arquivo e o item (`[[saida]] nº 2 ("Academia")`).

@@ -34,6 +34,28 @@ class Cycle:
         return max((self.end - today).days + 1, 1)
 
 
+PLANNED_KIND = "planejado"
+
+
+@dataclass(frozen=True)
+class MonthFlow:
+    label: str
+    incomes: Decimal
+    outflows: Decimal
+    planned: Decimal
+    bills: Decimal
+    reserve: Decimal
+    budget: Decimal
+
+    @property
+    def free(self) -> Decimal:
+        return self.incomes - self.outflows - self.planned - self.bills - self.reserve
+
+    @property
+    def slack(self) -> Decimal:
+        return self.free - self.budget
+
+
 @dataclass(frozen=True)
 class AgendaItem:
     on: date
@@ -247,7 +269,7 @@ class PainelBuilder:
             if self.planned_done(planned, in_cycle):
                 continue
             late = is_planned_overdue(planned, self._today)
-            agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, "planejado", late))
+            agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, PLANNED_KIND, late))
         return agenda
 
     @staticmethod
@@ -316,6 +338,24 @@ class PainelBuilder:
                 spending[result.category] = spending.get(result.category, ZERO) + amount
         return spending, reviews
 
+    def budget_total(self, label: str) -> Decimal:
+        budget = self._planning.budget_for(label)
+        return sum((group.amount for group in budget.limits), ZERO) if budget else ZERO
+
+    def month_flow(self, cycle: Cycle, previous_end: date, statuses: list[CardStatus] | None = None) -> MonthFlow:
+        """What a month that has not started yet adds to the cash; legacy card bills count in the month they close."""
+        agenda = self.pending_agenda(cycle)
+        bills = self.bill_agenda(statuses if statuses is not None else self.card_statuses(), until=cycle.end, after=previous_end)
+        return MonthFlow(
+            label=cycle.label,
+            incomes=sum((item.amount for item in agenda if item.amount > 0 and not item.late), ZERO),
+            outflows=-sum((item.amount for item in agenda if item.amount < 0 and item.kind != PLANNED_KIND), ZERO),
+            planned=-sum((item.amount for item in agenda if item.kind == PLANNED_KIND), ZERO),
+            bills=-sum((item.amount for item in bills), ZERO),
+            reserve=self._planning.reserve_for(cycle.label),
+            budget=self.budget_total(cycle.label),
+        )
+
     def build(self) -> Painel:
         cycle = month_cycle(self._today)
         statuses = self.card_statuses()
@@ -343,16 +383,9 @@ class PainelBuilder:
         limits_free = sum((usage.remaining for usage in limits), ZERO) if budget else None
 
         upcoming = next_month_cycle(cycle)
-        next_agenda = self.pending_agenda(upcoming)
-        next_bills = self.bill_agenda(statuses, until=upcoming.end, after=cycle.end)
-        next_free = (
-            cash_free
-            + sum((item.amount for item in [*next_agenda, *next_bills]), ZERO)
-            - self._planning.reserve_for(upcoming.label)
-        )
-
-        next_budget_plan = self._planning.budget_for(upcoming.label)
-        next_budget = sum((group.amount for group in next_budget_plan.limits), ZERO) if next_budget_plan else ZERO
+        next_flow = self.month_flow(upcoming, previous_end=cycle.end, statuses=statuses)
+        next_free = cash_free + next_flow.free
+        next_budget = next_flow.budget
 
         can_spend = cash_free if limits_free is None else min(cash_free, limits_free)
         # Spending now also lowers the next cycle, which must still fund its own category limits.

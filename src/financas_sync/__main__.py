@@ -2,17 +2,19 @@ import argparse
 import json
 import os
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
 from financas_sync.config import ConfigError, load_config, resolve_config_dir
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
+from financas_sync.domain import Account, Bill, Transaction
 from financas_sync.painel import Painel, PainelBuilder
-from financas_sync.planning import load_planning
+from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
-from financas_sync.render import dump_json, print_rich, render_cards, render_painel
+from financas_sync.projection import project
+from financas_sync.render import dump_json, print_rich, render_cards, render_painel, render_projection
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
 from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
@@ -41,6 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--json", action="store_true", help="Saída em JSON")
         command.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
+    projection = commands.add_parser("projecao", help="Mês a mês: livre, limites, folga e acumulado")
+    projection.add_argument("--meses", type=int, default=12, help="Quantos meses depois do atual (padrão: 12)")
+    projection.add_argument("--json", action="store_true", help="Saída em JSON")
+    projection.add_argument("--detalhe", action="store_true", help="Abre as saídas em fixas, planejado, legado e reserva")
+    projection.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
     review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
     review.add_argument("chave")
     review.add_argument("categoria")
@@ -86,7 +93,29 @@ def run_sync() -> None:
     print(f"Sync de {date_from.isoformat()} a {date_to.isoformat()}: {count} transações gravadas em {DATABASE_PATH}")
 
 
-def build_painel(today: date) -> tuple[Painel, datetime | None]:
+@dataclass(frozen=True)
+class Inputs:
+    accounts: list[Account]
+    transactions: list[Transaction]
+    bills: list[Bill]
+    planning: Planning
+    categorizer: Categorizer
+    confirmations: list[Confirmation]
+    synced_at: datetime | None
+
+    def builder(self, today: date, planning: Planning | None = None) -> PainelBuilder:
+        return PainelBuilder(
+            self.accounts,
+            self.transactions,
+            self.bills,
+            planning or self.planning,
+            self.categorizer,
+            today,
+            self.confirmations,
+        )
+
+
+def load_inputs() -> Inputs:
     store = open_store()
     try:
         accounts, transactions, bills = store.accounts(), store.transactions(), store.bills()
@@ -95,13 +124,31 @@ def build_painel(today: date) -> tuple[Painel, datetime | None]:
         store.close()
     if not accounts:
         raise UsageError("Banco local vazio: rode `financas sync` primeiro.")
-    planning = load_planning(require_file(PLANNING_PATH))
     categorizer = Categorizer(
         load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH), transactions
     )
-    confirmations = load_confirmations(REVIEWS_PATH)
-    painel = PainelBuilder(accounts, transactions, bills, planning, categorizer, today, confirmations).build()
-    return painel, datetime.fromisoformat(synced_at) if synced_at else None
+    return Inputs(
+        accounts,
+        transactions,
+        bills,
+        load_planning(require_file(PLANNING_PATH)),
+        categorizer,
+        load_confirmations(REVIEWS_PATH),
+        datetime.fromisoformat(synced_at) if synced_at else None,
+    )
+
+
+def build_painel(today: date) -> tuple[Painel, datetime | None]:
+    inputs = load_inputs()
+    return inputs.builder(today).build(), inputs.synced_at
+
+
+def run_projection(months: int, as_json: bool, today: date | None, detailed: bool) -> None:
+    result = project(load_inputs().builder(today or date.today()), months)
+    if as_json:
+        print(dump_json(result))
+        return
+    print_rich(render_projection(result, detailed))
 
 
 def run_painel(as_json: bool, today: date | None) -> None:
@@ -176,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
             run_faturas(args.json, args.hoje)
         elif args.command == "revisar":
             run_review(args.chave, args.categoria, args.nota)
+        elif args.command == "projecao":
+            run_projection(args.meses, args.json, args.hoje, args.detalhe)
         elif args.command == "confirmar":
             run_confirm(args.item, args.mes, args.cancelar)
         else:

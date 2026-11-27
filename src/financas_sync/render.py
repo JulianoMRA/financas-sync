@@ -12,6 +12,7 @@ from rich.text import Text
 from financas_sync.bills import CardStatus
 from financas_sync.domain import month_label
 from financas_sync.painel import Painel
+from financas_sync.projection import Projection
 from financas_sync.report import format_brl
 
 BAR_WIDTH = 20
@@ -184,7 +185,7 @@ def print_rich(renderable: Any) -> None:
 def to_jsonable(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         result = {field.name: to_jsonable(getattr(value, field.name)) for field in dataclasses.fields(value)}
-        for name in ("remaining", "total_debt"):
+        for name in ("remaining", "total_debt", "free", "slack", "lowest"):
             if hasattr(value, name) and name not in result:
                 result[name] = to_jsonable(getattr(value, name))
         return result
@@ -210,3 +211,34 @@ def render_orphan_reviews(painel: Painel) -> Text:
         amount = format_brl(float(abs(review.amount))) if review.amount is not None else ""
         lines.append(f"  {day} {review.description or review.key} {amount} -> {review.category}")
     return Text("\n".join(lines), style="yellow")
+
+
+def amount_cell(value: Decimal) -> Text:
+    return Text(format_brl(float(value)).replace("R$ ", ""), style="red" if value < 0 else "")
+
+
+def render_projection(projection: Projection, detailed: bool = False) -> Group:
+    caption = (
+        "Saídas = fixas + planejado + fatura do cartão legado (no mês em que fecha) + reserva. "
+        "Folga = entradas - saídas - limites. Acumulado = soma das folgas, com os limites gastos."
+    )
+    table = Table(title=f"Projeção a partir do fim de {month_label(projection.current)} (R$)", title_justify="left", caption=caption)
+    columns = ["Mês", "Entradas"]
+    columns += ["Fixas", "Planejado", "Legado", "Reserva"] if detailed else ["Saídas"]
+    columns += ["Limites", "Folga", "Acumulado"]
+    for column in columns:
+        table.add_column(column, justify="left" if column == "Mês" else "right")
+    for row in projection.rows:
+        outflows = [row.outflows, row.planned, row.bills, row.reserve] if detailed else [row.incomes - row.free]
+        cells = [row.incomes, *(-value for value in outflows), -row.budget, row.slack, row.carry]
+        table.add_row(month_label(row.label), *(amount_cell(value) for value in cells))
+    start = Text.assemble((f"Sobra no fim de {month_label(projection.current)}: ", "bold"), money_text(projection.start))
+    parts: list[Any] = [start, table]
+    lowest = projection.lowest
+    if lowest is not None:
+        parts.append(
+            Text.assemble(
+                (f"Ponto mais baixo: {month_label(lowest.label)}, acumulado de ", "bold"), money_text(lowest.carry)
+            )
+        )
+    return Group(*parts)

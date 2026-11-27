@@ -2,8 +2,9 @@ from datetime import date, datetime
 
 from rich.console import Console
 
-from financas_sync.render import dump_json, month_label, render_cards, render_painel
+from financas_sync.render import dump_json, month_label, render_cards, render_painel, render_projection
 from tests.test_painel import build
+from tests.test_projection import projection
 
 
 def render_text(renderable: object) -> str:
@@ -33,6 +34,17 @@ def test_should_mark_overdue_items_as_not_identified() -> None:
 
     assert "Passagens (não identificado)" in text
     assert "financas confirmar" in text
+
+
+def test_should_render_the_projection_and_its_lowest_month() -> None:
+    result = projection(date(2026, 12, 10), 3, {"planejado": [{"nome": "Notebook", "valor": 6000, "data": "2027-02-10"}]})
+
+    text = render_text(render_projection(result))
+
+    assert "fev/2027" in text
+    assert "-R$ 981,40" in text
+    assert "Ponto mais baixo: fev/2027" in text
+    assert '"slack": "-4593.80"' in dump_json(result)
 
 
 def test_should_render_cards_and_serialize_painel_to_json() -> None:
