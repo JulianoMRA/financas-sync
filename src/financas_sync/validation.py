@@ -104,13 +104,21 @@ PLANNING_SECTIONS: Mapping[str, Section] = {
     "entrada": RECURRING,
     "saida": RECURRING,
     "assinatura": RECURRING,
-    "reserva": Section({"de": Field(is_month, "mês YYYY-MM", required=True), "valor": AMOUNT}),
+    "reserva": Section(
+        {"de": Field(is_month, "mês YYYY-MM", required=True), "valor": AMOUNT, "dia": Field(is_day, "dia de 1 a 31")}
+    ),
     "orcamento": Section(
         {"de": Field(is_month, "mês YYYY-MM", required=True), "limites": Field(lambda value: isinstance(value, list), "lista", required=True)},
         nested={"limites": LIMIT},
     ),
     "planejado": Section(
-        {"nome": NAME, "valor": AMOUNT, "data": Field(is_date, "data YYYY-MM-DD", required=True), "padrao": PATTERN}
+        {
+            "nome": NAME,
+            "valor": AMOUNT,
+            "data": Field(is_date, "data YYYY-MM-DD", required=True),
+            "padrao": PATTERN,
+            "cartao": Field(is_text, "texto"),
+        }
     ),
 }
 PLANNING_TABLES = ("apelidos",)

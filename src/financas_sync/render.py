@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from financas_sync.bills import CardStatus
+from financas_sync.cashflow import CashFlow
 from financas_sync.domain import month_label
 from financas_sync.painel import Painel
 from financas_sync.projection import Projection
@@ -240,5 +241,25 @@ def render_projection(projection: Projection, detailed: bool = False) -> Group:
             Text.assemble(
                 (f"Ponto mais baixo: {month_label(lowest.label)}, acumulado de ", "bold"), money_text(lowest.carry)
             )
+        )
+    return Group(*parts)
+
+
+def render_cash_flow(flow: CashFlow) -> Group:
+    table = Table(
+        title=f"Saldo dia a dia até {short_date(flow.until)}/{flow.until.year} (R$)",
+        title_justify="left",
+        caption="Cartão sai no vencimento da fatura. Conta só o previsto, sem o dia a dia coberto pelos limites.",
+    )
+    for column, justify in (("Data", "left"), ("Item", "left"), ("Valor", "right"), ("Saldo", "right")):
+        table.add_column(column, justify=justify)
+    lowest = flow.lowest
+    for event in flow.events:
+        style = "bold" if event is lowest else ""
+        table.add_row(short_date(event.on), event.name, amount_cell(event.amount), amount_cell(event.balance), style=style)
+    parts: list[Any] = [table]
+    if lowest is not None:
+        parts.append(
+            Text.assemble((f"Dia mais apertado: {short_date(lowest.on)}, saldo de ", "bold"), money_text(lowest.balance))
         )
     return Group(*parts)

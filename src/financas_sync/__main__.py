@@ -10,11 +10,12 @@ from financas_sync.categorize import Categorizer, Review, append_review, load_ca
 from financas_sync.config import ConfigError, load_config, resolve_config_dir
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
 from financas_sync.domain import Account, Bill, Transaction
-from financas_sync.painel import Painel, PainelBuilder
+from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
+from financas_sync.cashflow import cash_flow
 from financas_sync.projection import project
-from financas_sync.render import dump_json, print_rich, render_cards, render_painel, render_projection
+from financas_sync.render import dump_json, print_rich, render_cards, render_cash_flow, render_painel, render_projection
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
 from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
@@ -48,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     projection.add_argument("--json", action="store_true", help="Saída em JSON")
     projection.add_argument("--detalhe", action="store_true", help="Abre as saídas em fixas, planejado, legado e reserva")
     projection.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
+    flow = commands.add_parser("fluxo", help="Saldo dia a dia com o dia mais apertado")
+    flow.add_argument("--ate", type=date.fromisoformat, default=None, help="Até quando (padrão: fim do mês seguinte)")
+    flow.add_argument("--json", action="store_true", help="Saída em JSON")
+    flow.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
     review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
     review.add_argument("chave")
     review.add_argument("categoria")
@@ -143,6 +148,15 @@ def build_painel(today: date) -> tuple[Painel, datetime | None]:
     return inputs.builder(today).build(), inputs.synced_at
 
 
+def run_cash_flow(until: date | None, as_json: bool, today: date | None) -> None:
+    start = today or date.today()
+    result = cash_flow(load_inputs().builder(start), until or next_month_cycle(month_cycle(start)).end)
+    if as_json:
+        print(dump_json(result))
+        return
+    print_rich(render_cash_flow(result))
+
+
 def run_projection(months: int, as_json: bool, today: date | None, detailed: bool) -> None:
     result = project(load_inputs().builder(today or date.today()), months)
     if as_json:
@@ -223,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
             run_faturas(args.json, args.hoje)
         elif args.command == "revisar":
             run_review(args.chave, args.categoria, args.nota)
+        elif args.command == "fluxo":
+            run_cash_flow(args.ate, args.json, args.hoje)
         elif args.command == "projecao":
             run_projection(args.meses, args.json, args.hoje, args.detalhe)
         elif args.command == "confirmar":

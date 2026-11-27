@@ -34,12 +34,14 @@ class Planned:
     amount: Decimal
     on: date
     pattern: str | None = None
+    card: str | None = None
 
 
 @dataclass(frozen=True)
 class MonthlyValue:
     start: str
     amount: Decimal
+    day: int | None = None
 
 
 @dataclass(frozen=True)
@@ -76,8 +78,8 @@ class Planning:
     nicknames: tuple[tuple[str, str], ...] = ()
 
     def reserve_for(self, month: str) -> Decimal:
-        applicable = [reserve for reserve in self.reserves if reserve.start <= month]
-        return max(applicable, key=lambda reserve: reserve.start).amount if applicable else Decimal("0.00")
+        entry = self.reserve_entry(month)
+        return entry.amount if entry else Decimal("0.00")
 
     def budget_for(self, month: str) -> Budget | None:
         applicable = [budget for budget in self.budgets if budget.start <= month]
@@ -89,6 +91,13 @@ class Planning:
 
     def card(self, number: str) -> CardConfig | None:
         return next((card for card in self.cards if card.number == number), None)
+
+    def card_named(self, nickname: str) -> CardConfig | None:
+        return next((card for card in self.cards if card.nickname.lower() == nickname.lower()), None)
+
+    def reserve_entry(self, month: str) -> MonthlyValue | None:
+        applicable = [reserve for reserve in self.reserves if reserve.start <= month]
+        return max(applicable, key=lambda reserve: reserve.start) if applicable else None
 
     def nickname(self, name: str, number: str) -> str:
         card = self.card(number)
@@ -114,10 +123,10 @@ def parse_planning(data: dict[str, Any]) -> Planning:
         incomes=tuple(parse_recurring(entry, INCOME) for entry in data.get("entrada", [])),
         outflows=tuple(parse_recurring(entry, OUTFLOW) for entry in data.get("saida", [])),
         subscriptions=tuple(parse_recurring(entry, OUTFLOW) for entry in data.get("assinatura", [])),
-        reserves=tuple(MonthlyValue(entry["de"], money(entry["valor"])) for entry in data.get("reserva", [])),
+        reserves=tuple(MonthlyValue(entry["de"], money(entry["valor"]), entry.get("dia")) for entry in data.get("reserva", [])),
         budgets=tuple(parse_budget(entry) for entry in data.get("orcamento", [])),
         planned=tuple(
-            Planned(entry["nome"], money(entry["valor"]), parse_date(entry["data"]), entry.get("padrao"))
+            Planned(entry["nome"], money(entry["valor"]), parse_date(entry["data"]), entry.get("padrao"), entry.get("cartao"))
             for entry in data.get("planejado", [])
         ),
         cards=tuple(

@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 from financas_sync.domain import Account, Bill, Transaction
+from financas_sync.planning import CardConfig
 
 PAYMENT_CATEGORIES = {"Credit card payment"}
 PAYMENT_OPERATIONS = {"PAGAMENTO_FATURA"}
@@ -146,3 +147,11 @@ def anticipated_installments(transactions: list[Transaction]) -> set[str]:
         earliest = min(transaction.installment_number or 0 for transaction in group)
         anticipated.update(transaction.id for transaction in group if (transaction.installment_number or 0) > earliest)
     return anticipated
+
+
+def card_due_date(card: CardConfig, on: date) -> date:
+    """Due date of the bill that a charge made on `on` falls in."""
+    year, month_number = on.year, on.month
+    if on.day > card.closing_day:
+        year, month_number = (year + 1, 1) if month_number == 12 else (year, month_number + 1)
+    return due_date_for(f"{year:04d}-{month_number:02d}", card.due_day, card.closing_day)

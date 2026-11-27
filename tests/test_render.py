@@ -2,7 +2,15 @@ from datetime import date, datetime
 
 from rich.console import Console
 
-from financas_sync.render import dump_json, month_label, render_cards, render_painel, render_projection
+from financas_sync.render import (
+    dump_json,
+    month_label,
+    render_cards,
+    render_cash_flow,
+    render_painel,
+    render_projection,
+)
+from tests.test_cashflow import flow
 from tests.test_painel import build
 from tests.test_projection import projection
 
@@ -45,6 +53,16 @@ def test_should_render_the_projection_and_its_lowest_month() -> None:
     assert "-R$ 981,40" in text
     assert "Ponto mais baixo: fev/2027" in text
     assert '"slack": "-4593.80"' in dump_json(result)
+
+
+def test_should_render_the_cash_flow_and_its_tightest_day() -> None:
+    result = flow(date(2026, 12, 10), date(2027, 1, 31), {"planejado": [{"nome": "Viagem", "valor": 1200, "data": "2026-12-12"}]})
+
+    text = render_text(render_cash_flow(result))
+
+    assert "Viagem" in text
+    assert "Dia mais apertado: 12/12, saldo de -R$ 200,00" in text
+    assert "coberto pelos limites" in text
 
 
 def test_should_render_cards_and_serialize_painel_to_json() -> None:

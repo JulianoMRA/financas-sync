@@ -15,6 +15,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
 .venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
 .venv/Scripts/financas projecao [--meses 12] [--detalhe]   # mês a mês: entradas, saídas, limites, folga e acumulado
+.venv/Scripts/financas fluxo [--ate 2027-01-31]           # saldo dia a dia, com o dia mais apertado
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
 .venv/Scripts/financas confirmar "<item>" <YYYY-MM> [--cancelar]
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
@@ -38,6 +39,12 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - Cada mês seguinte usa a mesma conta do "mês seguinte" do painel: entradas e saídas do planejamento ativas no mês, gastos planejados, fatura do cartão legado no mês em que fecha (as parcelas futuras vêm do Pluggy), reserva e limites.
 - **Folga** = entradas - saídas - limites. **Acumulado** = sobra inicial + soma das folgas. O ponto mais baixo é o mês com o menor acumulado.
 - Cartão normal não aparece nos meses futuros: ele já entra inteiro no caixa do mês atual, e o gasto novo é coberto pelos limites.
+
+## Como o fluxo calcula
+- Parte do saldo em conta de hoje e aplica, na data em que o dinheiro sai ou entra, tudo que está previsto: entradas, saídas, assinaturas, gastos planejados, reserva e faturas.
+- Cartão sai no **vencimento** da fatura: as faturas vêm do Pluggy, e as assinaturas e os gastos planejados com `cartao` caem no vencimento da fatura em que entram.
+- No mesmo dia, as saídas vão antes das entradas, pra nunca esconder o ponto mais apertado.
+- Não entra o dia a dia coberto pelos limites. Reserva: no `dia` do `[[reserva]]` (padrão: último dia do mês).
 
 ## Validação
 Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digitação), campo obrigatório faltando, mês fora de `YYYY-MM`, dia fora de 1 a 31, valor que não é positivo e regex inválida. Os erros saem todos juntos, com o arquivo e o item (`[[saida]] nº 2 ("Academia")`).

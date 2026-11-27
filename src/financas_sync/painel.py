@@ -63,6 +63,7 @@ class AgendaItem:
     amount: Decimal
     kind: str
     late: bool = False
+    card: str | None = None
 
 
 @dataclass(frozen=True)
@@ -207,6 +208,17 @@ class PainelBuilder:
         self._today = today
         self._confirmations = list(confirmations)
 
+    @property
+    def today(self) -> date:
+        return self._today
+
+    @property
+    def planning(self) -> Planning:
+        return self._planning
+
+    def cash_balance(self) -> Decimal:
+        return sum((account.balance for account in self._accounts.values() if not account.is_card), ZERO)
+
     def is_confirmed(self, name: str, on: date) -> bool:
         return state_of(self._confirmations, name, on.strftime("%Y-%m")) is not None
 
@@ -262,14 +274,14 @@ class PainelBuilder:
             together = group_total if group_total != item.amount else None
             if not is_realized(item, on, in_cycle, self._today, cycle.start, together):
                 late = is_overdue(item, on, self._today)
-                agenda.append(AgendaItem(on, item.name, signed(item), item.direction, late))
+                agenda.append(AgendaItem(on, item.name, signed(item), item.direction, late, item.card))
         for planned in self._planning.planned:
             if not cycle.start <= planned.on <= cycle.end or self.is_confirmed(planned.name, planned.on):
                 continue
             if self.planned_done(planned, in_cycle):
                 continue
             late = is_planned_overdue(planned, self._today)
-            agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, PLANNED_KIND, late))
+            agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, PLANNED_KIND, late, planned.card))
         return agenda
 
     @staticmethod
@@ -359,7 +371,7 @@ class PainelBuilder:
     def build(self) -> Painel:
         cycle = month_cycle(self._today)
         statuses = self.card_statuses()
-        balance = sum((a.balance for a in self._accounts.values() if not a.is_card), ZERO)
+        balance = self.cash_balance()
 
         agenda = self.pending_agenda(cycle)
         # Overdue income stays visible but is not counted: money that did not arrive cannot be spent.
