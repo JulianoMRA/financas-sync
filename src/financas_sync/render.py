@@ -13,7 +13,8 @@ from financas_sync.bills import CardStatus
 from financas_sync.cashflow import CashFlow
 from financas_sync.domain import month_label
 from financas_sync.health import Health
-from financas_sync.painel import Painel
+from financas_sync.painel import Painel, ReviewItem
+from financas_sync.planning import INCOME
 from financas_sync.projection import Projection
 from financas_sync.report import format_brl
 from financas_sync.reserve import ReserveStatus
@@ -139,17 +140,31 @@ def render_categories(painel: Painel) -> Table:
     return table
 
 
-def render_reviews(painel: Painel) -> Table:
-    table = Table(title=f"A revisar ({len(painel.reviews)})", title_justify="left")
+def review_table(title: str, reviews: list[ReviewItem], caption: str) -> Table:
+    table = Table(title=f"{title} ({len(reviews)})", title_justify="left", caption=caption)
     table.add_column("Chave", style="cyan")
     table.add_column("Data")
     table.add_column("Conta")
     table.add_column("Descrição", overflow="fold")
     table.add_column("Valor", justify="right")
-    for review in painel.reviews:
+    for review in reviews:
         table.add_row(review.key, short_date(review.on), review.account, review.description, money_text(-review.amount))
-    table.caption = "Valor negativo = saiu dinheiro. Corrigir: financas revisar <chave> <categoria> --nota \"...\""
     return table
+
+
+def render_reviews(painel: Painel) -> Group:
+    spending = [review for review in painel.reviews if review.direction != INCOME]
+    income = [review for review in painel.reviews if review.direction == INCOME]
+    parts: list[Any] = []
+    if spending:
+        parts.append(review_table("A revisar: gastos", spending, 'Categorizar: financas revisar <chave> <categoria> --nota "..."'))
+    if income:
+        caption = (
+            "Já estão no saldo. Reembolso (alguém pagou a parte dela): revise com a categoria do gasto, que ele abate. "
+            "Presente ou extra: revise como Ignorar."
+        )
+        parts.append(review_table("Entradas não planejadas", income, caption))
+    return Group(*parts)
 
 
 def render_cards(cards: list[CardStatus]) -> Table:

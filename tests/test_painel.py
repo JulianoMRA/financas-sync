@@ -336,3 +336,30 @@ def test_should_warn_about_reviews_that_lost_their_transaction() -> None:
     ).build()
 
     assert [review.description for review in painel.orphan_reviews] == ["Show"]
+
+
+def test_should_net_a_reviewed_reimbursement_against_its_category() -> None:
+    show = tx("show", NUBANK_CARD, date(2026, 12, 3), "100.00", "Ingresso", pluggy_category="Food delivery", bill_month="2027-01")
+    refund = tx("refund", NUBANK, date(2026, 12, 4), "35.00", "Transferência Recebida", counterpart="ANA PEREIRA SOUZA")
+    review = Review(refund.key, "Alimentação", "Ana pagou a parte dela")
+    painel = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        [show, refund],
+        [INTER_CLOSED],
+        parse_planning(BASE_PLANNING),
+        Categorizer(CATEGORIES, [review], [show, refund]),
+        date(2026, 12, 10),
+    ).build()
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("65.00")}
+
+
+def test_should_list_unplanned_income_apart_from_spending_to_review() -> None:
+    refund = tx("refund", NUBANK, date(2026, 12, 4), "35.00", "Transferência Recebida", counterpart="ANA PEREIRA SOUZA")
+
+    painel = build(date(2026, 12, 10), transactions=[*BASE_TRANSACTIONS, refund])
+
+    assert [(item.description, item.direction) for item in painel.reviews] == [
+        ("Transferência Recebida", "entrada"),
+        ("Pix enviado", "saida"),
+    ]

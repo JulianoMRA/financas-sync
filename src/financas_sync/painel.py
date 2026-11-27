@@ -84,6 +84,7 @@ class ReviewItem:
     account: str
     description: str
     amount: Decimal
+    direction: str = OUTFLOW
 
 
 @dataclass(frozen=True)
@@ -345,7 +346,7 @@ class PainelBuilder:
             result = self._categorizer.categorize(tx, nickname, account.is_card)
             amount = spend_amount(tx, account.is_card)
             if result.needs_review:
-                reviews.append(ReviewItem(tx.key, tx.date, nickname, tx.description, amount))
+                reviews.append(ReviewItem(tx.key, tx.date, nickname, tx.description, amount, direction_of(tx, account.is_card)))
             elif result.category in self._categorizer.variable_categories:
                 spending[result.category] = spending.get(result.category, ZERO) + amount
         return spending, reviews

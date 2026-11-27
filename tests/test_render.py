@@ -46,7 +46,7 @@ def test_should_render_headline_agenda_and_reviews() -> None:
 
     assert "Pode gastar até 31/12: R$ 2.206,20" in text
     assert "Mesada" in text
-    assert "A revisar (1)" in text
+    assert "A revisar: gastos (1)" in text
 
 
 def test_should_mark_overdue_items_as_not_identified() -> None:
