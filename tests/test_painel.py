@@ -4,7 +4,7 @@ from typing import Any
 
 from financas_sync.categorize import Categorizer, parse_category_config
 from financas_sync.domain import Account, Bill, Transaction
-from financas_sync.painel import Painel, PainelBuilder, find_cycle, following_cycle
+from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import parse_planning
 
 NUBANK = Account(id="nu", item_id="i1", kind="BANK", name="Nu Pagamentos S.A.", number="1", balance=Decimal("1000.00"))
@@ -12,9 +12,8 @@ NUBANK_CARD = Account(id="nu-card", item_id="i1", kind="CREDIT", name="gold", nu
 INTER_CARD = Account(id="inter-card", item_id="i2", kind="CREDIT", name="GOLD", number="2222", balance=Decimal("300.00"))
 
 BASE_PLANNING: dict[str, Any] = {
-    "ciclo": {"dia_previsto": 28},
     "entrada": [
-        {"nome": "Bolsa", "valor": 1300, "padrao": "BOLSA ESTAGIO", "inicia_ciclo": True},
+        {"nome": "Bolsa", "valor": 1300, "dia": 28, "padrao": "BOLSA ESTAGIO"},
         {"nome": "Mesada", "valor": 550, "dia": 20, "padrao": "JOSE SILVA"},
     ],
     "saida": [{"nome": "Gasolina", "valor": 150, "dia": 28}],
@@ -66,64 +65,54 @@ def build(today: date, planning_overrides: dict[str, Any] | None = None, transac
     ).build()
 
 
-def test_should_start_cycle_on_detected_income_and_end_before_next_expected_day() -> None:
-    cycle = find_cycle(date(2026, 12, 10), [date(2026, 11, 29), date(2026, 10, 30)], 28)
+def test_should_use_the_calendar_month_as_cycle() -> None:
+    cycle = month_cycle(date(2026, 12, 10))
 
-    assert (cycle.start, cycle.end, cycle.label, cycle.detected) == (date(2026, 11, 29), date(2026, 12, 27), "2026-12", True)
-
-
-def test_should_fall_back_to_expected_day_when_income_is_not_found() -> None:
-    cycle = find_cycle(date(2026, 11, 26), [], 28)
-
-    assert (cycle.start, cycle.end, cycle.label, cycle.detected) == (date(2026, 10, 28), date(2026, 11, 27), "2026-11", False)
+    assert (cycle.start, cycle.end, cycle.label) == (date(2026, 12, 1), date(2026, 12, 31), "2026-12")
+    assert cycle.days_left(date(2026, 12, 10)) == 22
 
 
-def test_should_keep_cycle_open_while_the_income_is_late() -> None:
-    cycle = find_cycle(date(2026, 11, 29), [date(2026, 10, 30)], 28)
+def test_should_chain_the_following_month() -> None:
+    upcoming = next_month_cycle(month_cycle(date(2026, 12, 10)))
 
-    assert (cycle.start, cycle.end) == (date(2026, 10, 30), date(2026, 11, 29))
-
-
-def test_should_chain_the_following_cycle() -> None:
-    upcoming = following_cycle(find_cycle(date(2026, 12, 10), [date(2026, 11, 29)], 28), 28)
-
-    assert (upcoming.start, upcoming.end, upcoming.label) == (date(2026, 12, 28), date(2027, 1, 27), "2027-01")
+    assert (upcoming.start, upcoming.end, upcoming.label) == (date(2027, 1, 1), date(2027, 1, 31), "2027-01")
 
 
 def test_should_compute_cash_free_from_balance_pending_items_and_card_debt() -> None:
     painel = build(date(2026, 12, 10))
 
     assert painel.balance == Decimal("1000.00")
-    assert painel.pending_income == Decimal("550.00")
-    assert painel.pending_outflows == Decimal("26.90")  # YouTube on the Inter card, not posted yet
-    # Nubank card in full (166.90) + Inter bill that closes on 2026-12-24, inside this cycle (300)
+    # bolsa on the 28th (the November one does not count for December) + mesada
+    assert painel.pending_income == Decimal("1850.00")
+    # gasolina + YouTube on the Inter card, not posted yet
+    assert painel.pending_outflows == Decimal("176.90")
+    # Nubank card in full (166.90) + Inter bill that closes on 2026-12-24 (300)
     assert painel.card_debt == Decimal("466.90")
-    assert painel.cash_free == Decimal("1056.20")
+    assert painel.cash_free == Decimal("2206.20")
 
 
-def test_should_charge_legacy_card_bill_in_the_cycle_it_closes_not_where_it_is_due() -> None:
+def test_should_charge_legacy_card_bill_in_the_month_it_closes_not_where_it_is_due() -> None:
     painel = build(date(2026, 12, 10))
 
-    # next cycle: +1300 bolsa, +550 mesada, -150 gasolina, -66.90 iCloud, -26.90 YouTube, -200 reserva
+    # January: +1300 bolsa, +550 mesada, -150 gasolina, -66.90 iCloud, -26.90 YouTube, -200 reserva
     assert painel.next_cycle.label == "2027-01"
-    assert painel.next_cycle.starting_free == Decimal("1056.20") + Decimal("1406.20")
+    assert painel.next_cycle.starting_free == Decimal("2206.20") + Decimal("1406.20")
     assert ("Inter Gold (fatura dez/2026)", date(2027, 1, 1)) in [(item.name, item.on) for item in painel.agenda]
 
 
-def test_should_keep_an_unpaid_closed_legacy_bill_in_the_cycle_it_closed() -> None:
+def test_should_keep_an_unpaid_closed_legacy_bill_in_the_month_it_closed() -> None:
     unpaid = Bill(id="b1", account_id="inter-card", due_date=date(2026, 12, 1), closing_date=date(2026, 11, 23), total=Decimal("500"), paid=Decimal("0"))
-    planning = parse_planning(BASE_PLANNING)
 
     painel = PainelBuilder(
         [NUBANK, NUBANK_CARD, INTER_CARD],
-        [tx("bolsa-out", NUBANK, date(2026, 10, 28), "1300.00", "BOLSA ESTAGIO")],
+        [],
         [unpaid],
-        planning,
+        parse_planning(BASE_PLANNING),
         Categorizer(CATEGORIES, []),
         date(2026, 11, 26),
     ).build()
 
-    assert painel.cycle.end == date(2026, 11, 27)
+    assert painel.cycle.end == date(2026, 11, 30)
     assert painel.card_debt == Decimal("500.00")
 
 
@@ -144,13 +133,13 @@ def test_should_cap_what_can_be_spent_by_remaining_limits() -> None:
     assert [(usage.name, usage.remaining) for usage in painel.limits] == [("Alimentação", Decimal("20.00")), ("Lazer", Decimal("200.00"))]
     assert painel.limits_free == Decimal("220.00")
     assert painel.can_spend == Decimal("220.00")
-    assert painel.per_day == Decimal("12.22")
+    assert painel.per_day == Decimal("10.00")
 
 
-def test_should_protect_a_negative_next_cycle() -> None:
-    painel = build(date(2026, 12, 10), {"planejado": [{"nome": "Viagem", "valor": 3000, "data": "2027-01-05"}]})
+def test_should_cap_by_what_is_left_at_the_end_of_next_month() -> None:
+    painel = build(date(2026, 12, 10), {"planejado": [{"nome": "Viagem", "valor": 4000, "data": "2027-01-05"}]})
 
-    assert painel.next_cycle.starting_free == Decimal("2462.40") - Decimal("3000.00")
+    assert painel.next_cycle.starting_free == Decimal("3612.40") - Decimal("4000.00")
     # next_cycle.starting_free already includes today's cash, so it is the cap itself
     assert painel.can_spend == painel.next_cycle.starting_free
 
@@ -160,14 +149,14 @@ def test_should_mark_pattern_income_as_received_once_it_arrives() -> None:
 
     painel = build(date(2026, 12, 21), transactions=received)
 
-    assert painel.pending_income == Decimal("0.00")
+    assert painel.pending_income == Decimal("1300.00")  # only the bolsa of the 28th is still to come
 
 
 def test_should_drop_pattern_items_overdue_for_more_than_the_grace_period() -> None:
-    planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 30, "padrao": "REPASSE"}]}
+    planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 1, "padrao": "REPASSE"}]}
 
-    late = build(date(2026, 12, 3), planning, [tx("bolsa", NUBANK, date(2026, 11, 29), "1300.00", "BOLSA ESTAGIO")])
-    forgotten = build(date(2026, 12, 12), planning, [tx("bolsa", NUBANK, date(2026, 11, 29), "1300.00", "BOLSA ESTAGIO")])
+    late = build(date(2026, 12, 5), planning, [])
+    forgotten = build(date(2026, 12, 12), planning, [])
 
     assert "Repasse" in [item.name for item in late.agenda]
     assert "Repasse" not in [item.name for item in forgotten.agenda]
@@ -200,9 +189,9 @@ def test_should_keep_next_cycle_budget_out_of_what_can_be_spent_now() -> None:
         },
     )
 
-    assert painel.next_cycle.starting_free == Decimal("462.40")
+    assert painel.next_cycle.starting_free == Decimal("1612.40")
     assert painel.next_cycle.budget == Decimal("1000.00")
-    assert painel.can_spend == Decimal("-537.60")
+    assert painel.can_spend == Decimal("612.40")
 
 
 def test_should_count_legacy_card_subscription_until_it_posts_on_the_card() -> None:
@@ -215,3 +204,23 @@ def test_should_count_legacy_card_subscription_until_it_posts_on_the_card() -> N
     assert "YouTube" in [item.name for item in pending.agenda]
     assert "YouTube" not in [item.name for item in posted.agenda]
     assert posted.card_debt == pending.card_debt + Decimal("26.90")
+
+
+def test_should_recognize_one_pix_that_pays_several_items_from_the_same_person() -> None:
+    planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 120, "dia": 20, "padrao": "JOSE SILVA"}]}
+    lumped = [*BASE_TRANSACTIONS, tx("junto", NUBANK, date(2026, 12, 20), "670.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 21), planning, lumped)
+
+    assert [item.name for item in painel.agenda if item.kind == "entrada"] == ["Bolsa"]
+
+
+def test_should_drop_a_planned_purchase_once_it_shows_up() -> None:
+    planning = {"planejado": [{"nome": "Roupa", "valor": 300, "data": "2026-12-16", "padrao": "INDITEX"}]}
+    bought = [*BASE_TRANSACTIONS, tx("roupa", NUBANK_CARD, date(2026, 12, 12), "289.00", "INDITEX BRASIL", bill_month="2027-01")]
+
+    waiting = build(date(2026, 12, 10), planning)
+    done = build(date(2026, 12, 13), planning, bought)
+
+    assert "Roupa" in [item.name for item in waiting.agenda]
+    assert "Roupa" not in [item.name for item in done.agenda]

@@ -3,9 +3,6 @@
 # realizado quando a transação aparece (valor com tolerância de 10%); sem padrao, vale a data.
 # de/ate: meses YYYY-MM em que o item vale.
 
-[ciclo]
-dia_previsto = 28
-
 [apelidos]
 "Nu Pagamentos" = "Nubank"
 
@@ -20,13 +17,13 @@ numero = "5678"
 apelido = "Cartao antigo"
 vencimento = 1
 fechamento = 24
-legado = true  # sem gasto novo: entra a fatura que fecha no ciclo
+legado = true  # sem gasto novo: entra a fatura que fecha no mês
 
 [[entrada]]
 nome = "Salario"
 valor = 1000.00
+dia = 28
 padrao = "NOME DA FONTE PAGADORA"
-inicia_ciclo = true
 
 [[entrada]]
 nome = "Ajuda mensal"
@@ -61,3 +58,4 @@ limites = [
 nome = "Compra planejada"
 valor = 150.00
 data = "2026-12-16"
+padrao = "NOME DA LOJA"  # opcional: sai do previsto quando a compra aparece no extrato

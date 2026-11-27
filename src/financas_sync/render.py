@@ -44,7 +44,7 @@ def freshness(synced_at: datetime | None, now: datetime) -> Text:
 def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> Group:
     cycle = painel.cycle
     title = (
-        f"Ciclo {month_label(cycle.label)} · {short_date(cycle.start)} a {short_date(cycle.end)}"
+        f"{month_label(cycle.label)} · {short_date(cycle.start)} a {short_date(cycle.end)}"
         f" · faltam {cycle.days_left(painel.today)} dias"
     )
     if painel.can_spend >= 0:
@@ -59,8 +59,6 @@ def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> 
             money_text(-painel.can_spend, positive_style="bold red"),
             (" pra fechar as contas previstas", "bold red"),
         )
-    if not cycle.detected:
-        headline.append("\nBolsa do ciclo não encontrada no extrato: início estimado pelo dia previsto.", style="yellow")
     parts: list[Any] = [RichPanel(headline, title=title, subtitle=freshness(synced_at, now), border_style="cyan")]
     parts.append(render_math(painel))
     if painel.agenda:
@@ -76,22 +74,22 @@ def render_math(painel: Painel) -> Table:
     table.add_column(style="bold")
     table.add_column(justify="right")
     table.add_row("Saldo em conta", money_text(painel.balance))
-    table.add_row("+ Entradas que faltam no ciclo", money_text(painel.pending_income))
-    table.add_row("- Saídas que faltam no ciclo", money_text(-painel.pending_outflows))
-    table.add_row("- Cartões (Nubank inteiro, Inter só a fatura que fecha no ciclo)", money_text(-painel.card_debt))
-    table.add_row("- Reserva do ciclo", money_text(-painel.pending_reserve))
+    table.add_row("+ Entradas que faltam no mês", money_text(painel.pending_income))
+    table.add_row("- Saídas que faltam no mês", money_text(-painel.pending_outflows))
+    table.add_row("- Cartões (Nubank inteiro, Inter só a fatura que fecha no mês)", money_text(-painel.card_debt))
+    table.add_row("- Reserva do mês", money_text(-painel.pending_reserve))
     table.add_row("= Livre no caixa", money_text(painel.cash_free))
     if painel.limits_free is not None:
         table.add_row("Limites que restam", money_text(painel.limits_free))
     upcoming = painel.next_cycle
     table.add_row(
-        f"Fim do próximo ciclo ({month_label(upcoming.label)}), sem gasto novo",
+        f"Fim de {month_label(upcoming.label)}, sem gasto novo",
         money_text(upcoming.starting_free),
     )
     if upcoming.budget > 0:
-        table.add_row(f"- Limites do próximo ciclo ({month_label(upcoming.label)})", money_text(-upcoming.budget))
+        table.add_row(f"- Limites de {month_label(upcoming.label)}", money_text(-upcoming.budget))
     table.add_row(
-        Text("Pode gastar = o menor entre o livre no caixa, os limites e o que sobra no próximo ciclo", style="yellow"),
+        Text("Pode gastar = o menor entre o livre no caixa, os limites e o que sobra no mês seguinte", style="yellow"),
         money_text(painel.can_spend),
     )
     return table
@@ -108,7 +106,7 @@ def render_agenda(painel: Painel) -> Table:
 
 
 def render_categories(painel: Painel) -> Table:
-    table = Table(title="Gasto do ciclo por categoria", title_justify="left")
+    table = Table(title="Gasto do mês por categoria", title_justify="left")
     table.add_column("Categoria")
     if painel.limits:
         table.add_column("Uso")
@@ -127,7 +125,7 @@ def render_categories(painel: Painel) -> Table:
         table.add_row(name, format_brl(float(amount)))
     if not painel.spending:
         table.add_row(Text("Nenhum gasto variável ainda", style="dim"), "")
-    table.caption = "Sem limites neste ciclo."
+    table.caption = "Sem limites neste mês."
     return table
 
 

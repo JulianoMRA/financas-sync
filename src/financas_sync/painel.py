@@ -7,14 +7,12 @@ from decimal import Decimal
 from financas_sync.bills import CardStatus, card_status, is_card_payment
 from financas_sync.categorize import Categorizer, direction_of, spend_amount
 from financas_sync.domain import Account, Bill, Transaction, month_label
-from financas_sync.planning import INCOME, Planning, Recurring
+from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
 
 ZERO = Decimal("0.00")
-CYCLE_DETECTION_WINDOW = timedelta(days=35)
 REALIZED_LOOKBACK = timedelta(days=7)
 OVERDUE_GRACE = timedelta(days=10)
 AMOUNT_TOLERANCE = Decimal("0.10")
-MID_MONTH = 15
 
 
 @dataclass(frozen=True)
@@ -22,7 +20,6 @@ class Cycle:
     start: date
     end: date
     label: str
-    detected: bool
 
     def days_left(self, today: date) -> int:
         return max((self.end - today).days + 1, 1)
@@ -95,28 +92,14 @@ def add_months(year: int, month: int, delta: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
-def cycle_end_for(start: date, expected_day: int) -> date:
-    year, month = add_months(start.year, start.month, 0 if start.day < MID_MONTH else 1)
-    return clamped_date(year, month, expected_day) - timedelta(days=1)
+def month_cycle(day: date) -> Cycle:
+    start = day.replace(day=1)
+    end = clamped_date(day.year, day.month, 31)
+    return Cycle(start, end, start.strftime("%Y-%m"))
 
 
-def find_cycle(today: date, income_dates: list[date], expected_day: int) -> Cycle:
-    recent = [day for day in income_dates if today - CYCLE_DETECTION_WINDOW < day <= today]
-    if recent:
-        start, detected = max(recent), True
-    else:
-        candidate = clamped_date(today.year, today.month, expected_day)
-        if candidate > today:
-            candidate = clamped_date(*add_months(today.year, today.month, -1), expected_day)
-        start, detected = candidate, False
-    end = max(cycle_end_for(start, expected_day), today)
-    return Cycle(start, end, end.strftime("%Y-%m"), detected)
-
-
-def following_cycle(cycle: Cycle, expected_day: int) -> Cycle:
-    start = cycle.end + timedelta(days=1)
-    end = cycle_end_for(start, expected_day)
-    return Cycle(start, end, end.strftime("%Y-%m"), False)
+def next_month_cycle(cycle: Cycle) -> Cycle:
+    return month_cycle(cycle.end + timedelta(days=1))
 
 
 def occurrences(item: Recurring, cycle: Cycle) -> list[date]:
@@ -132,12 +115,17 @@ def occurrences(item: Recurring, cycle: Cycle) -> list[date]:
     return dates
 
 
-def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool) -> bool:
+def close_to(value: Decimal, target: Decimal) -> bool:
+    return abs(value - target) <= target * AMOUNT_TOLERANCE
+
+
+def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, combined: Decimal | None = None) -> bool:
     if not item.pattern or re.search(item.pattern, transaction.searchable_text, re.IGNORECASE) is None:
         return False
     if direction_of(transaction, is_card) != item.direction:
         return False
-    return abs(abs(transaction.amount) - item.amount) <= item.amount * AMOUNT_TOLERANCE
+    amount = abs(transaction.amount)
+    return close_to(amount, item.amount) or (combined is not None and close_to(amount, combined))
 
 
 def is_realized(
@@ -146,6 +134,7 @@ def is_realized(
     candidates: list[tuple[Transaction, bool]],
     today: date,
     cycle_start: date,
+    combined: Decimal | None = None,
 ) -> bool:
     if not item.pattern:
         return on < today
@@ -154,7 +143,7 @@ def is_realized(
     if item.day is not None and on < today - OVERDUE_GRACE:
         return True
     earliest = on - REALIZED_LOOKBACK if item.day is not None else cycle_start
-    return any(tx.date >= earliest and matches_pattern(item, tx, is_card) for tx, is_card in candidates)
+    return any(tx.date >= earliest and matches_pattern(item, tx, is_card, combined) for tx, is_card in candidates)
 
 
 def signed(item: Recurring) -> Decimal:
@@ -185,16 +174,6 @@ class PainelBuilder:
         card = self._planning.card(account.number)
         return bool(account.is_card and card and card.legacy)
 
-    def cycle_start_dates(self) -> list[date]:
-        starters = [income for income in self._planning.incomes if income.starts_cycle and income.pattern]
-        return [
-            tx.date
-            for tx in self._transactions
-            if not self._accounts[tx.account_id].is_card
-            and tx.amount > 0
-            and any(matches_pattern(income, tx, is_card=False) for income in starters)
-        ]
-
     def card_statuses(self) -> list[CardStatus]:
         statuses: list[CardStatus] = []
         for account in self._accounts.values():
@@ -220,25 +199,39 @@ class PainelBuilder:
         # A subscription stays pending until it posts; once posted it is already inside the card bill.
         return [*self._planning.incomes, *self._planning.outflows, *self._planning.subscriptions]
 
-    def pending_agenda(self, cycle: Cycle, include_cycle_starter: bool) -> list[AgendaItem]:
+    def pending_agenda(self, cycle: Cycle) -> list[AgendaItem]:
         in_cycle = [
             (tx, self._accounts[tx.account_id].is_card)
             for tx in self._transactions
             if cycle.start - REALIZED_LOOKBACK <= tx.date <= cycle.end
         ]
+        scheduled = [(item, on) for item in self.recurring_items() for on in occurrences(item, cycle)]
+        # One Pix often pays several items from the same person on the same day (mesada + repasse).
+        combined: dict[tuple[str | None, str, date], Decimal] = {}
+        for item, on in scheduled:
+            group = (item.pattern, item.direction, on)
+            combined[group] = combined.get(group, ZERO) + item.amount
         agenda: list[AgendaItem] = []
-        for item in self.recurring_items():
-            if item.starts_cycle:
-                if include_cycle_starter and item.active_in(cycle.label):
-                    agenda.append(AgendaItem(cycle.start, item.name, signed(item), item.direction))
-                continue
-            for on in occurrences(item, cycle):
-                if not is_realized(item, on, in_cycle, self._today, cycle.start):
-                    agenda.append(AgendaItem(on, item.name, signed(item), item.direction))
+        for item, on in scheduled:
+            group_total = combined[(item.pattern, item.direction, on)]
+            together = group_total if group_total != item.amount else None
+            if not is_realized(item, on, in_cycle, self._today, cycle.start, together):
+                agenda.append(AgendaItem(on, item.name, signed(item), item.direction))
         for planned in self._planning.planned:
-            if max(cycle.start, self._today) <= planned.on <= cycle.end:
+            if not cycle.start <= planned.on <= cycle.end or self.planned_done(planned, in_cycle):
+                continue
+            if planned.pattern or planned.on >= self._today:
                 agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, "planejado"))
         return agenda
+
+    @staticmethod
+    def planned_done(planned: Planned, candidates: list[tuple[Transaction, bool]]) -> bool:
+        if not planned.pattern:
+            return False
+        return any(
+            re.search(planned.pattern, tx.searchable_text, re.IGNORECASE) and direction_of(tx, is_card) == OUTFLOW
+            for tx, is_card in candidates
+        )
 
     def bill_agenda(self, statuses: list[CardStatus], until: date, after: date | None = None) -> list[AgendaItem]:
         """Regular cards count in full right away; legacy cards count in the cycle where each bill closes."""
@@ -288,12 +281,11 @@ class PainelBuilder:
         return spending, reviews
 
     def build(self) -> Painel:
-        expected_day = self._planning.expected_cycle_day
-        cycle = find_cycle(self._today, self.cycle_start_dates(), expected_day)
+        cycle = month_cycle(self._today)
         statuses = self.card_statuses()
         balance = sum((a.balance for a in self._accounts.values() if not a.is_card), ZERO)
 
-        agenda = self.pending_agenda(cycle, include_cycle_starter=False)
+        agenda = self.pending_agenda(cycle)
         pending_income = sum((item.amount for item in agenda if item.amount > 0), ZERO)
         pending_outflows = -sum((item.amount for item in agenda if item.amount < 0), ZERO)
         bill_items = self.bill_agenda(statuses, until=cycle.end)
@@ -313,8 +305,8 @@ class PainelBuilder:
                 limits.append(LimitUsage(group.name, group.amount, spent))
         limits_free = sum((usage.remaining for usage in limits), ZERO) if budget else None
 
-        upcoming = following_cycle(cycle, expected_day)
-        next_agenda = self.pending_agenda(upcoming, include_cycle_starter=True)
+        upcoming = next_month_cycle(cycle)
+        next_agenda = self.pending_agenda(upcoming)
         next_bills = self.bill_agenda(statuses, until=upcoming.end, after=cycle.end)
         next_free = (
             cash_free

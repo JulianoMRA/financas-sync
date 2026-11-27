@@ -20,7 +20,6 @@ class Recurring:
     pattern: str | None = None
     start: str | None = None
     end: str | None = None
-    starts_cycle: bool = False
     card: str | None = None
 
     def active_in(self, month: str) -> bool:
@@ -32,6 +31,7 @@ class Planned:
     name: str
     amount: Decimal
     on: date
+    pattern: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,6 @@ class CardConfig:
 
 @dataclass(frozen=True)
 class Planning:
-    expected_cycle_day: int
     incomes: tuple[Recurring, ...] = ()
     outflows: tuple[Recurring, ...] = ()
     subscriptions: tuple[Recurring, ...] = ()
@@ -103,14 +102,13 @@ def load_planning(path: Path) -> Planning:
 
 def parse_planning(data: dict[str, Any]) -> Planning:
     return Planning(
-        expected_cycle_day=data.get("ciclo", {}).get("dia_previsto", 28),
         incomes=tuple(parse_recurring(entry, INCOME) for entry in data.get("entrada", [])),
         outflows=tuple(parse_recurring(entry, OUTFLOW) for entry in data.get("saida", [])),
         subscriptions=tuple(parse_recurring(entry, OUTFLOW) for entry in data.get("assinatura", [])),
         reserves=tuple(MonthlyValue(entry["de"], money(entry["valor"])) for entry in data.get("reserva", [])),
         budgets=tuple(parse_budget(entry) for entry in data.get("orcamento", [])),
         planned=tuple(
-            Planned(entry["nome"], money(entry["valor"]), parse_date(entry["data"]))
+            Planned(entry["nome"], money(entry["valor"]), parse_date(entry["data"]), entry.get("padrao"))
             for entry in data.get("planejado", [])
         ),
         cards=tuple(
@@ -136,7 +134,6 @@ def parse_recurring(entry: dict[str, Any], direction: str) -> Recurring:
         pattern=entry.get("padrao"),
         start=entry.get("de"),
         end=entry.get("ate"),
-        starts_cycle=entry.get("inicia_ciclo", False),
         card=str(entry["cartao"]) if "cartao" in entry else None,
     )
 

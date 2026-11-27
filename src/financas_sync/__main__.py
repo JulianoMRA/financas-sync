@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="financas", description="Finanças pessoais a partir do Open Finance (Meu Pluggy)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sync", help="Puxa do Pluggy e grava no banco local")
-    for name, help_text in (("painel", "Quanto ainda dá pra gastar no ciclo"), ("faturas", "Faturas dos cartões")):
+    for name, help_text in (("painel", "Quanto ainda dá pra gastar no mês"), ("faturas", "Faturas dos cartões")):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--json", action="store_true", help="Saída em JSON")
         command.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")

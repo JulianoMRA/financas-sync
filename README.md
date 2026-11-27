@@ -1,6 +1,6 @@
 # financas-sync
 
-Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões, transações, faturas, investimentos e empréstimos dos bancos conectados, guarda num SQLite local e responde no terminal: quanto ainda dá pra gastar no ciclo, o que falta acontecer, gasto por categoria contra o limite e como estão as faturas.
+Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões, transações, faturas, investimentos e empréstimos dos bancos conectados, guarda num SQLite local e responde no terminal: quanto ainda dá pra gastar no mês, o que falta acontecer, gasto por categoria contra o limite e como estão as faturas.
 
 ## Setup
 1. Conectar os bancos em https://meu.pluggy.ai.
@@ -12,7 +12,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 ## Uso
 ```
 .venv/Scripts/financas sync                        # 12 meses na primeira vez; depois, desde o último sync menos 35 dias
-.venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do ciclo
+.venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
 .venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
@@ -21,11 +21,11 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` vão pro `revisoes.toml` (fora do git).
 
 ## Como o painel calcula
-- **Ciclo:** começa no dia em que cai a entrada marcada com `inicia_ciclo` (o padrão dela é procurado no extrato) e vai até a véspera do próximo `dia_previsto`. Sem a entrada no extrato, usa o dia previsto.
-- **Livre no caixa:** saldo das contas + entradas que faltam no ciclo - saídas, assinaturas e gastos planejados que faltam - cartões - reserva que falta aplicar. Cartão normal entra inteiro (gasto no cartão desconta na hora). Cartão `legado` entra com a fatura que fecha dentro do ciclo (a fatura de novembro, que vence em 01/12, pesa no ciclo de novembro).
-- **Próximo ciclo:** o livre de agora + tudo que está previsto pro ciclo seguinte.
-- **Pode gastar:** o menor entre o livre no caixa, o que resta dos limites por categoria e o que sobra no fim do próximo ciclo depois dos limites dele (gastar agora tira dos dois ciclos, e o próximo precisa bancar o próprio dia a dia). Negativo vira "Sem margem: faltam R$ X".
-- **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Item com dia que atrasa mais de 10 dias sai da conta; item sem dia fica pendente até aparecer.
+- **Período:** o mês do calendário. A bolsa é uma entrada prevista como as outras.
+- **Livre no caixa:** saldo das contas + entradas que faltam no mês - saídas, assinaturas e gastos planejados que faltam - cartões - reserva que falta aplicar. Cartão normal entra inteiro (gasto no cartão desconta na hora). Cartão `legado` entra com a fatura que fecha dentro do mês (a fatura de novembro, que vence em 01/12, pesa em novembro).
+- **Mês seguinte:** o livre de agora + tudo que está previsto pro mês seguinte.
+- **Pode gastar:** o menor entre o livre no caixa, o que resta dos limites por categoria e o que sobra no fim do mês seguinte depois dos limites dele (gastar agora tira dos dois meses, e o seguinte precisa bancar o próprio dia a dia). Negativo vira "Sem margem: faltam R$ X".
+- **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Item com dia que atrasa mais de 10 dias sai da conta; item sem dia fica pendente até aparecer. Um Pix só que paga vários itens da mesma pessoa no mesmo dia (mesada + repasse) realiza todos.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 

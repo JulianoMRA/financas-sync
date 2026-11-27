@@ -93,8 +93,8 @@ def test_should_append_review_and_load_it_back(tmp_path: Path) -> None:
 def test_should_parse_planning_and_pick_reserve_and_budget_by_month() -> None:
     planning = parse_planning(
         {
-            "ciclo": {"dia_previsto": 28},
-            "entrada": [{"nome": "Bolsa", "valor": 1300, "padrao": "ESTAGIO", "inicia_ciclo": True}],
+            "entrada": [{"nome": "Bolsa", "valor": 1300, "dia": 28, "padrao": "ESTAGIO"}],
+            "planejado": [{"nome": "Roupa", "valor": 300, "data": "2026-12-16", "padrao": "INDITEX"}],
             "saida": [{"nome": "Ar", "valor": 100, "dia": 25, "ate": "2027-02"}],
             "reserva": [{"de": "2027-01", "valor": 200}, {"de": "2027-02", "valor": 400}],
             "orcamento": [
@@ -114,3 +114,4 @@ def test_should_parse_planning_and_pick_reserve_and_budget_by_month() -> None:
     assert planning.outflows[0].active_in("2027-02") and not planning.outflows[0].active_in("2027-03")
     assert planning.nickname("GOLD", "2222") == "Inter Gold"
     assert planning.nickname("Nu Pagamentos S.A.", "123") == "Nubank"
+    assert planning.planned[0].pattern == "INDITEX"
