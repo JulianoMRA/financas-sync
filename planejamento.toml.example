@@ -59,4 +59,6 @@ limites = [
 nome = "Compra planejada"
 valor = 150.00
 data = "2026-12-16"
-padrao = "NOME DA LOJA"  # opcional: sai do previsto quando a compra aparece no extrato
+# padrao (opcional): sai do previsto quando a compra aparece no extrato, e a compra fica fora dos limites.
+# Sem padrao, vira "não identificado" quando a data passa e continua contando até o `financas confirmar`.
+padrao = "NOME DA LOJA"
