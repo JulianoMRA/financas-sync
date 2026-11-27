@@ -47,6 +47,21 @@ class PluggyClient:
         self._base_url = base_url
         self._api_key: str | None = None
 
+    def get_item(self, item_id: str) -> JsonObject:
+        return self._get(f"/items/{item_id}")
+
+    def list_investments(self, item_id: str) -> list[JsonObject]:
+        return self._get_all_pages("/investments", {"itemId": item_id})
+
+    def list_investment_transactions(self, investment_id: str, date_from: date, date_to: date) -> list[JsonObject]:
+        return self._get_all_pages(
+            f"/investments/{investment_id}/transactions",
+            {"from": date_from.isoformat(), "to": date_to.isoformat()},
+        )
+
+    def list_loans(self, item_id: str) -> list[JsonObject]:
+        return self._get_all_pages("/loans", {"itemId": item_id})
+
     def list_accounts(self, item_id: str) -> list[JsonObject]:
         return self._get_all_pages("/accounts", {"itemId": item_id})
 

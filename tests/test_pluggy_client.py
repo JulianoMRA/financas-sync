@@ -86,6 +86,40 @@ def test_should_follow_transaction_cursor_until_next_is_null() -> None:
     assert transport.calls[2][1] == "https://api.test/v2/transactions?accountId=acc-1&after=cursor-2"
 
 
+def test_should_get_item_by_id() -> None:
+    client, transport = make_client([{"id": "item-1", "consentExpiresAt": "2027-11-26T00:00:00.000Z"}])
+
+    item = client.get_item("item-1")
+
+    assert item["consentExpiresAt"] == "2027-11-26T00:00:00.000Z"
+    assert transport.calls[1][1] == "https://api.test/items/item-1"
+
+
+def test_should_list_investments_of_item() -> None:
+    client, transport = make_client([{"page": 1, "totalPages": 1, "results": [{"id": "inv-1"}]}])
+
+    investments = client.list_investments("item-1")
+
+    assert investments == [{"id": "inv-1"}]
+    assert transport.calls[1][1] == "https://api.test/investments?itemId=item-1&page=1"
+
+
+def test_should_list_investment_transactions_in_period() -> None:
+    client, transport = make_client([{"page": 1, "totalPages": 1, "results": [{"id": "itx-1"}]}])
+
+    transactions = client.list_investment_transactions("inv-1", date(2026, 11, 1), date(2026, 11, 30))
+
+    assert transactions == [{"id": "itx-1"}]
+    assert transport.calls[1][1] == "https://api.test/investments/inv-1/transactions?from=2026-11-01&to=2026-11-30&page=1"
+
+
+def test_should_list_loans_of_item() -> None:
+    client, transport = make_client([{"page": 1, "totalPages": 1, "results": []}])
+
+    assert client.list_loans("item-1") == []
+    assert transport.calls[1][1] == "https://api.test/loans?itemId=item-1&page=1"
+
+
 def test_should_list_bills_of_credit_account() -> None:
     client, transport = make_client(
         [{"page": 1, "totalPages": 1, "results": [{"id": "bill-1", "totalAmount": 100.0}]}]
