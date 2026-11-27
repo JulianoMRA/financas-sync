@@ -1,0 +1,199 @@
+import dataclasses
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from rich.console import Console, Group
+from rich.panel import Panel as RichPanel
+from rich.table import Table
+from rich.text import Text
+
+from financas_sync.bills import CardStatus
+from financas_sync.domain import month_label
+from financas_sync.painel import Painel
+from financas_sync.report import format_brl
+
+BAR_WIDTH = 20
+STALE_HOURS = 24
+
+
+def short_date(day: date) -> str:
+    return day.strftime("%d/%m")
+
+
+def money_text(value: Decimal, positive_style: str = "green") -> Text:
+    return Text(format_brl(float(value)), style=positive_style if value >= 0 else "red")
+
+
+def usage_bar(spent: Decimal, limit: Decimal) -> Text:
+    ratio = float(spent / limit) if limit > 0 else 1.0
+    filled = min(round(ratio * BAR_WIDTH), BAR_WIDTH)
+    style = "green" if ratio < 0.8 else "yellow" if ratio <= 1 else "red"
+    return Text("█" * filled, style=style) + Text("░" * (BAR_WIDTH - filled), style="dim")
+
+
+def freshness(synced_at: datetime | None, now: datetime) -> Text:
+    if synced_at is None:
+        return Text("sem sync: rode `financas sync`", style="red")
+    hours = (now - synced_at).total_seconds() / 3600
+    label = f"dados de {synced_at.strftime('%d/%m %H:%M')}"
+    return Text(label + (" (desatualizado)" if hours > STALE_HOURS else ""), style="yellow" if hours > STALE_HOURS else "dim")
+
+
+def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> Group:
+    cycle = painel.cycle
+    title = (
+        f"Ciclo {month_label(cycle.label)} · {short_date(cycle.start)} a {short_date(cycle.end)}"
+        f" · faltam {cycle.days_left(painel.today)} dias"
+    )
+    if painel.can_spend >= 0:
+        headline = Text.assemble(
+            (f"Pode gastar até {short_date(cycle.end)}: ", "bold"),
+            money_text(painel.can_spend),
+            (f"   ({format_brl(float(painel.per_day))} por dia)", "dim"),
+        )
+    else:
+        headline = Text.assemble(
+            ("Sem margem: faltam ", "bold red"),
+            money_text(-painel.can_spend, positive_style="bold red"),
+            (" pra fechar as contas previstas", "bold red"),
+        )
+    if not cycle.detected:
+        headline.append("\nBolsa do ciclo não encontrada no extrato: início estimado pelo dia previsto.", style="yellow")
+    parts: list[Any] = [RichPanel(headline, title=title, subtitle=freshness(synced_at, now), border_style="cyan")]
+    parts.append(render_math(painel))
+    if painel.agenda:
+        parts.append(render_agenda(painel))
+    parts.append(render_categories(painel))
+    if painel.reviews:
+        parts.append(render_reviews(painel))
+    return Group(*parts)
+
+
+def render_math(painel: Painel) -> Table:
+    table = Table(title="Como chegamos aqui", show_header=False, box=None, padding=(0, 2))
+    table.add_column(style="bold")
+    table.add_column(justify="right")
+    table.add_row("Saldo em conta", money_text(painel.balance))
+    table.add_row("+ Entradas que faltam no ciclo", money_text(painel.pending_income))
+    table.add_row("- Saídas que faltam no ciclo", money_text(-painel.pending_outflows))
+    table.add_row("- Cartões (Nubank inteiro, Inter só a fatura que fecha no ciclo)", money_text(-painel.card_debt))
+    table.add_row("- Reserva do ciclo", money_text(-painel.pending_reserve))
+    table.add_row("= Livre no caixa", money_text(painel.cash_free))
+    if painel.limits_free is not None:
+        table.add_row("Limites que restam", money_text(painel.limits_free))
+    upcoming = painel.next_cycle
+    table.add_row(
+        f"Fim do próximo ciclo ({month_label(upcoming.label)}), sem gasto novo",
+        money_text(upcoming.starting_free),
+    )
+    if upcoming.starting_free < painel.cash_free:
+        table.add_row(
+            Text("Pode gastar = o menor entre o livre no caixa e o fim do próximo ciclo", style="yellow"),
+            money_text(painel.can_spend),
+        )
+    return table
+
+
+def render_agenda(painel: Painel) -> Table:
+    table = Table(title="O que ainda vai acontecer", title_justify="left")
+    table.add_column("Data")
+    table.add_column("Item")
+    table.add_column("Valor", justify="right")
+    for item in painel.agenda:
+        table.add_row(short_date(item.on), item.name, money_text(item.amount))
+    return table
+
+
+def render_categories(painel: Painel) -> Table:
+    table = Table(title="Gasto do ciclo por categoria", title_justify="left")
+    table.add_column("Categoria")
+    if painel.limits:
+        table.add_column("Uso")
+        table.add_column("Gasto / limite", justify="right")
+        table.add_column("Resta", justify="right")
+        for usage in painel.limits:
+            table.add_row(
+                usage.name,
+                usage_bar(usage.spent, usage.limit),
+                f"{format_brl(float(usage.spent))} / {format_brl(float(usage.limit))}",
+                money_text(usage.remaining),
+            )
+        return table
+    table.add_column("Gasto", justify="right")
+    for name, amount in painel.spending:
+        table.add_row(name, format_brl(float(amount)))
+    if not painel.spending:
+        table.add_row(Text("Nenhum gasto variável ainda", style="dim"), "")
+    table.caption = "Sem limites neste ciclo."
+    return table
+
+
+def render_reviews(painel: Painel) -> Table:
+    table = Table(title=f"A revisar ({len(painel.reviews)})", title_justify="left")
+    table.add_column("Chave", style="cyan")
+    table.add_column("Data")
+    table.add_column("Conta")
+    table.add_column("Descrição", overflow="fold")
+    table.add_column("Valor", justify="right")
+    for review in painel.reviews:
+        table.add_row(review.key, short_date(review.on), review.account, review.description, money_text(-review.amount))
+    table.caption = "Valor negativo = saiu dinheiro. Corrigir: financas revisar <chave> <categoria> --nota \"...\""
+    return table
+
+
+def render_cards(cards: list[CardStatus]) -> Table:
+    table = Table(title="Faturas", title_justify="left")
+    table.add_column("Cartão")
+    table.add_column("Fatura fechada (mês do fechamento)")
+    table.add_column("Próximas faturas")
+    table.add_column("Limite disponível", justify="right")
+    table.add_column("Dívida total", justify="right")
+    for status in cards:
+        closed = status.last_closed
+        closed_month = month_label((closed.closing_date or closed.due_date).strftime("%Y-%m")) if closed else ""
+        closed_text = (
+            f"{closed_month} (vence {short_date(closed.due_date)}): falta {format_brl(float(closed.remaining))}"
+            if closed and closed.remaining > 0
+            else f"{closed_month}: paga" if closed else "-"
+        )
+        upcoming = "\n".join(
+            f"{month_label(bill.month)} (vence {short_date(bill.due_date)}): {format_brl(float(bill.amount))}"
+            for bill in status.open_bills
+        )
+        available = status.account.available_limit
+        table.add_row(
+            status.nickname + (" (legado)" if status.legacy else ""),
+            closed_text,
+            upcoming or "-",
+            format_brl(float(available)) if available is not None else "-",
+            money_text(-status.total_debt),
+        )
+    return table
+
+
+def print_rich(renderable: Any) -> None:
+    Console().print(renderable)
+
+
+def to_jsonable(value: Any) -> Any:
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        result = {field.name: to_jsonable(getattr(value, field.name)) for field in dataclasses.fields(value)}
+        for name in ("remaining", "total_debt"):
+            if hasattr(value, name) and name not in result:
+                result[name] = to_jsonable(getattr(value, name))
+        return result
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: to_jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_jsonable(item) for item in value]
+    return value
+
+
+def dump_json(value: Any) -> str:
+    return json.dumps(to_jsonable(value), ensure_ascii=False, indent=2)

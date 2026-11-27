@@ -1,0 +1,33 @@
+from datetime import date, datetime
+
+from rich.console import Console
+
+from financas_sync.render import dump_json, month_label, render_cards, render_painel
+from tests.test_painel import build
+
+
+def render_text(renderable: object) -> str:
+    console = Console(width=140, record=True, color_system=None)
+    console.print(renderable)
+    return console.export_text()
+
+
+def test_should_label_months_in_portuguese() -> None:
+    assert month_label("2027-01") == "jan/2027"
+
+
+def test_should_render_headline_agenda_and_reviews() -> None:
+    painel = build(date(2026, 12, 10))
+
+    text = render_text(render_painel(painel, datetime(2026, 12, 10, 8, 0), datetime(2026, 12, 10, 9, 0)))
+
+    assert "Pode gastar até 27/12: R$ 1.083,10" in text
+    assert "Mesada" in text
+    assert "A revisar (1)" in text
+
+
+def test_should_render_cards_and_serialize_painel_to_json() -> None:
+    painel = build(date(2026, 12, 10))
+
+    assert "Inter Gold (legado)" in render_text(render_cards(list(painel.cards)))
+    assert '"can_spend": "1083.10"' in dump_json(painel)

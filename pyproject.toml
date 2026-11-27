@@ -7,6 +7,10 @@ name = "financas-sync"
 version = "0.1.0"
 description = "Puxa contas, transações e faturas do Meu Pluggy (Open Finance) pro vault Segundo Cérebro"
 requires-python = ">=3.11"
+dependencies = ["rich>=13"]
+
+[project.scripts]
+financas = "financas_sync.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

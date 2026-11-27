@@ -3,45 +3,156 @@ import json
 import os
 import sys
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
+from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
 from financas_sync.config import ConfigError, load_config
+from financas_sync.painel import Painel, PainelBuilder
+from financas_sync.planning import load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
+from financas_sync.render import dump_json, print_rich, render_cards, render_painel
 from financas_sync.report import render_report, summarize
-from financas_sync.sync import collect
+from financas_sync.store import Store
+from financas_sync.sync import collect, ingest, sync_window
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data"
+DATABASE_PATH = DATA_DIR / "financas.db"
+PLANNING_PATH = PROJECT_ROOT / "planejamento.toml"
+CATEGORIES_PATH = PROJECT_ROOT / "categorias.toml"
+REVIEWS_PATH = PROJECT_ROOT / "revisoes.toml"
+LAST_SYNC_KEY = "last_sync"
+SYNCED_AT_KEY = "synced_at"
 
 
-def parse_period(argv: list[str]) -> tuple[date, date]:
+class UsageError(RuntimeError):
+    pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="financas", description="Finanças pessoais a partir do Open Finance (Meu Pluggy)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("sync", help="Puxa do Pluggy e grava no banco local")
+    for name, help_text in (("painel", "Quanto ainda dá pra gastar no ciclo"), ("faturas", "Faturas dos cartões")):
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument("--json", action="store_true", help="Saída em JSON")
+        command.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
+    review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
+    review.add_argument("chave")
+    review.add_argument("categoria")
+    review.add_argument("--nota", default=None)
+    export = commands.add_parser("export", help="Relatório bruto em Markdown e JSON (formato antigo)")
     today = date.today()
-    parser = argparse.ArgumentParser(prog="financas_sync", description="Exporta contas e transações do Meu Pluggy")
-    parser.add_argument("--de", dest="date_from", type=date.fromisoformat, default=today.replace(day=1))
-    parser.add_argument("--ate", dest="date_to", type=date.fromisoformat, default=today)
-    args = parser.parse_args(argv)
-    return args.date_from, args.date_to
+    export.add_argument("--de", dest="date_from", type=date.fromisoformat, default=today.replace(day=1))
+    export.add_argument("--ate", dest="date_to", type=date.fromisoformat, default=today)
+    return parser
+
+
+def pluggy_client() -> tuple[PluggyClient, list[str]]:
+    config = load_config(PROJECT_ROOT / ".env", os.environ)
+    return PluggyClient(config.client_id, config.client_secret), config.item_ids
+
+
+def open_store() -> Store:
+    DATA_DIR.mkdir(exist_ok=True)
+    return Store(DATABASE_PATH)
+
+
+def require_file(path: Path) -> Path:
+    if not path.exists():
+        raise UsageError(f"Falta {path.name}. Copie {path.name}.example e preencha.")
+    return path
+
+
+def run_sync() -> None:
+    client, item_ids = pluggy_client()
+    store = open_store()
+    try:
+        last_sync = store.get_meta(LAST_SYNC_KEY)
+        date_from, date_to = sync_window(date.today(), date.fromisoformat(last_sync) if last_sync else None)
+        count = ingest(store, collect(client, item_ids, date_from, date_to), date_from, date_to)
+        store.set_meta(LAST_SYNC_KEY, date_to.isoformat())
+        store.set_meta(SYNCED_AT_KEY, datetime.now().isoformat(timespec="minutes"))
+    finally:
+        store.close()
+    print(f"Sync de {date_from.isoformat()} a {date_to.isoformat()}: {count} transações gravadas em {DATABASE_PATH}")
+
+
+def build_painel(today: date) -> tuple[Painel, datetime | None]:
+    store = open_store()
+    try:
+        accounts, transactions, bills = store.accounts(), store.transactions(), store.bills()
+        synced_at = store.get_meta(SYNCED_AT_KEY)
+    finally:
+        store.close()
+    if not accounts:
+        raise UsageError("Banco local vazio: rode `financas sync` primeiro.")
+    planning = load_planning(require_file(PLANNING_PATH))
+    categorizer = Categorizer(load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH))
+    painel = PainelBuilder(accounts, transactions, bills, planning, categorizer, today).build()
+    return painel, datetime.fromisoformat(synced_at) if synced_at else None
+
+
+def run_painel(as_json: bool, today: date | None) -> None:
+    painel, synced_at = build_painel(today or date.today())
+    if as_json:
+        print(dump_json({"synced_at": synced_at, "painel": painel}))
+        return
+    print_rich(render_painel(painel, synced_at, datetime.now()))
+
+
+def run_faturas(as_json: bool, today: date | None) -> None:
+    painel, _ = build_painel(today or date.today())
+    if as_json:
+        print(dump_json(list(painel.cards)))
+        return
+    print_rich(render_cards(list(painel.cards)))
+
+
+def run_review(key: str, category: str, note: str | None) -> None:
+    store = open_store()
+    try:
+        matches = [tx for tx in store.transactions() if tx.key == key]
+    finally:
+        store.close()
+    if not matches:
+        raise UsageError(f"Nenhuma transação com a chave {key}.")
+    append_review(REVIEWS_PATH, Review(key, category, note))
+    print(f"{matches[0].date.isoformat()} {matches[0].description}: {category}" + (f" ({note})" if note else ""))
+
+
+def run_export(date_from: date, date_to: date) -> None:
+    client, item_ids = pluggy_client()
+    items = collect(client, item_ids, date_from, date_to)
+    DATA_DIR.mkdir(exist_ok=True)
+    base_name = f"export-{date_from.isoformat()}_{date_to.isoformat()}"
+    (DATA_DIR / f"{base_name}.json").write_text(
+        json.dumps([asdict(item) for item in items], ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    report_path = DATA_DIR / f"{base_name}.md"
+    report_path.write_text(render_report(date_from, date_to, items), encoding="utf-8")
+    print(f"{summarize(items)}. Relatório: {report_path}")
 
 
 def main(argv: list[str] | None = None) -> int:
-    date_from, date_to = parse_period(sys.argv[1:] if argv is None else argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        config = load_config(PROJECT_ROOT / ".env", os.environ)
-        client = PluggyClient(config.client_id, config.client_secret)
-        items = collect(client, config.item_ids, date_from, date_to)
-    except (ConfigError, PluggyError) as error:
+        if args.command == "sync":
+            run_sync()
+        elif args.command == "painel":
+            run_painel(args.json, args.hoje)
+        elif args.command == "faturas":
+            run_faturas(args.json, args.hoje)
+        elif args.command == "revisar":
+            run_review(args.chave, args.categoria, args.nota)
+        else:
+            run_export(args.date_from, args.date_to)
+    except (ConfigError, PluggyError, UsageError) as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1
-
-    output_dir = PROJECT_ROOT / "data"
-    output_dir.mkdir(exist_ok=True)
-    base_name = f"export-{date_from.isoformat()}_{date_to.isoformat()}"
-    (output_dir / f"{base_name}.json").write_text(
-        json.dumps([asdict(item) for item in items], ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    report_path = output_dir / f"{base_name}.md"
-    report_path.write_text(render_report(date_from, date_to, items), encoding="utf-8")
-    print(f"{summarize(items)}. Relatório: {report_path}")
     return 0
 
 
