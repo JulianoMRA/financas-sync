@@ -1,6 +1,16 @@
 from datetime import date
 
-from financas_sync.report import AccountData, format_brl, render_report
+from financas_sync.report import AccountData, format_brl, render_report, summarize
+
+
+def test_should_count_bank_accounts_and_credit_cards_separately() -> None:
+    accounts = [
+        AccountData(account={"type": "BANK"}, transactions=[{"id": "tx-1"}]),
+        AccountData(account={"type": "CREDIT"}, transactions=[{"id": "tx-2"}, {"id": "tx-3"}]),
+        AccountData(account={"type": "CREDIT"}),
+    ]
+
+    assert summarize(accounts) == "1 conta, 2 cartões, 3 transações"
 
 
 def test_should_format_brl_with_thousand_separator_and_decimal_comma() -> None:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from financas_sync.config import ConfigError, load_config
 from financas_sync.pluggy_client import PluggyClient, PluggyError
-from financas_sync.report import render_report
+from financas_sync.report import render_report, summarize
 from financas_sync.sync import collect
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -41,8 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     report_path = output_dir / f"{base_name}.md"
     report_path.write_text(render_report(date_from, date_to, accounts), encoding="utf-8")
-    transaction_count = sum(len(account.transactions) for account in accounts)
-    print(f"{len(accounts)} contas, {transaction_count} transações. Relatório: {report_path}")
+    print(f"{summarize(accounts)}. Relatório: {report_path}")
     return 0
 
 

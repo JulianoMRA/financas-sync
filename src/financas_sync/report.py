@@ -18,6 +18,17 @@ def format_brl(value: float) -> str:
     return f"{sign}R$ {integer_part.replace(',', '.')},{decimal_part}"
 
 
+def summarize(accounts: list[AccountData]) -> str:
+    card_count = sum(1 for data in accounts if data.account.get("type") == "CREDIT")
+    bank_count = len(accounts) - card_count
+    transaction_count = sum(len(data.transactions) for data in accounts)
+    return (
+        f"{bank_count} {'conta' if bank_count == 1 else 'contas'}, "
+        f"{card_count} {'cartão' if card_count == 1 else 'cartões'}, "
+        f"{transaction_count} {'transação' if transaction_count == 1 else 'transações'}"
+    )
+
+
 def render_report(date_from: date, date_to: date, accounts: list[AccountData]) -> str:
     lines = [f"# Export Pluggy · {date_from.isoformat()} a {date_to.isoformat()}", ""]
     for account_data in accounts:
