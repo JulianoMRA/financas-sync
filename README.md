@@ -32,6 +32,9 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 - **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
 
+## Validação
+Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digitação), campo obrigatório faltando, mês fora de `YYYY-MM`, dia fora de 1 a 31, valor que não é positivo e regex inválida. Os erros saem todos juntos, com o arquivo e o item (`[[saida]] nº 2 ("Academia")`).
+
 ## Testes
 ```
 .venv/Scripts/python.exe -m pytest

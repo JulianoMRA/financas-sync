@@ -5,7 +5,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from financas_sync.config import ConfigError
 from financas_sync.domain import money
+from financas_sync.validation import validate_planning
 
 INCOME = "entrada"
 OUTFLOW = "saida"
@@ -99,12 +101,15 @@ class Planning:
 
 
 def load_planning(path: Path) -> Planning:
-    with path.open("rb") as file:
-        data = tomllib.load(file)
-    return parse_planning(data)
+    try:
+        with path.open("rb") as file:
+            return parse_planning(tomllib.load(file))
+    except (tomllib.TOMLDecodeError, ConfigError) as error:
+        raise ConfigError(f"{path.name}:\n{error}") from error
 
 
 def parse_planning(data: dict[str, Any]) -> Planning:
+    validate_planning(data)
     return Planning(
         incomes=tuple(parse_recurring(entry, INCOME) for entry in data.get("entrada", [])),
         outflows=tuple(parse_recurring(entry, OUTFLOW) for entry in data.get("saida", [])),

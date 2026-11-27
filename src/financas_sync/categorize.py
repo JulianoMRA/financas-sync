@@ -7,7 +7,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from financas_sync.config import ConfigError
 from financas_sync.domain import Transaction, money
+from financas_sync.validation import validate_categories
 
 REVIEW = "revisar"
 IGNORE = "Ignorar"
@@ -133,12 +135,15 @@ class Categorizer:
 
 
 def load_category_config(path: Path) -> CategoryConfig:
-    with path.open("rb") as file:
-        data = tomllib.load(file)
-    return parse_category_config(data)
+    try:
+        with path.open("rb") as file:
+            return parse_category_config(tomllib.load(file))
+    except (tomllib.TOMLDecodeError, ConfigError) as error:
+        raise ConfigError(f"{path.name}:\n{error}") from error
 
 
 def parse_category_config(data: dict[str, Any]) -> CategoryConfig:
+    validate_categories(data)
     return CategoryConfig(
         variable=tuple(data.get("variaveis", [])),
         rules=tuple(
