@@ -103,7 +103,10 @@ def render_agenda(painel: Painel) -> Table:
     table.add_column("Item")
     table.add_column("Valor", justify="right")
     for item in painel.agenda:
-        table.add_row(short_date(item.on), item.name, money_text(item.amount))
+        name = Text(f"{item.name} (não identificado)", style="yellow") if item.late else Text(item.name)
+        table.add_row(short_date(item.on), name, money_text(item.amount))
+    if any(item.late for item in painel.agenda):
+        table.caption = 'Não identificado: passou da data e não apareceu no extrato. Entrada atrasada não conta no caixa. Resolva com `financas confirmar "<item>" <YYYY-MM>` (ou --cancelar).'
     return table
 
 

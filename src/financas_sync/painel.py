@@ -1,5 +1,6 @@
 import calendar
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -13,6 +14,7 @@ from financas_sync.bills import (
     is_installment,
 )
 from financas_sync.categorize import Categorizer, Review, direction_of, spend_amount
+from financas_sync.confirmations import Confirmation, state_of
 from financas_sync.domain import Account, Bill, Transaction, month_label
 from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
 
@@ -38,6 +40,7 @@ class AgendaItem:
     name: str
     amount: Decimal
     kind: str
+    late: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,12 +149,17 @@ def is_realized(
 ) -> bool:
     if not item.pattern:
         return on < today
-    # Past the grace period, a dated item that is still missing most likely arrived lumped with something else.
-    # Items without a day have no due date to be late from, so they stay pending until they show up.
-    if item.day is not None and on < today - OVERDUE_GRACE:
-        return True
     earliest = on - REALIZED_LOOKBACK if item.day is not None else cycle_start
     return any(tx.date >= earliest and matches_pattern(item, tx, is_card, combined) for tx, is_card in candidates)
+
+
+def is_overdue(item: Recurring, on: date, today: date) -> bool:
+    # Missing past the grace period is shown as "not identified" and never assumed paid; items without a day cannot be late.
+    return item.pattern is not None and item.day is not None and on < today - OVERDUE_GRACE
+
+
+def is_planned_overdue(planned: Planned, today: date) -> bool:
+    return planned.on < (today - OVERDUE_GRACE if planned.pattern else today)
 
 
 def signed(item: Recurring) -> Decimal:
@@ -167,6 +175,7 @@ class PainelBuilder:
         planning: Planning,
         categorizer: Categorizer,
         today: date,
+        confirmations: Iterable[Confirmation] = (),
     ) -> None:
         self._accounts = {account.id: account for account in accounts}
         self._transactions = transactions
@@ -174,6 +183,10 @@ class PainelBuilder:
         self._planning = planning
         self._categorizer = categorizer
         self._today = today
+        self._confirmations = list(confirmations)
+
+    def is_confirmed(self, name: str, on: date) -> bool:
+        return state_of(self._confirmations, name, on.strftime("%Y-%m")) is not None
 
     def nickname(self, account: Account) -> str:
         return self._planning.nickname(account.name, account.number)
@@ -221,15 +234,20 @@ class PainelBuilder:
             combined[group] = combined.get(group, ZERO) + item.amount
         agenda: list[AgendaItem] = []
         for item, on in scheduled:
+            if self.is_confirmed(item.name, on):
+                continue
             group_total = combined[(item.pattern, item.direction, on)]
             together = group_total if group_total != item.amount else None
             if not is_realized(item, on, in_cycle, self._today, cycle.start, together):
-                agenda.append(AgendaItem(on, item.name, signed(item), item.direction))
+                late = is_overdue(item, on, self._today)
+                agenda.append(AgendaItem(on, item.name, signed(item), item.direction, late))
         for planned in self._planning.planned:
-            if not cycle.start <= planned.on <= cycle.end or self.planned_done(planned, in_cycle):
+            if not cycle.start <= planned.on <= cycle.end or self.is_confirmed(planned.name, planned.on):
                 continue
-            if planned.pattern or planned.on >= self._today:
-                agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, "planejado"))
+            if self.planned_done(planned, in_cycle):
+                continue
+            late = is_planned_overdue(planned, self._today)
+            agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, "planejado", late))
         return agenda
 
     @staticmethod
@@ -304,7 +322,8 @@ class PainelBuilder:
         balance = sum((a.balance for a in self._accounts.values() if not a.is_card), ZERO)
 
         agenda = self.pending_agenda(cycle)
-        pending_income = sum((item.amount for item in agenda if item.amount > 0), ZERO)
+        # Overdue income stays visible but is not counted: money that did not arrive cannot be spent.
+        pending_income = sum((item.amount for item in agenda if item.amount > 0 and not item.late), ZERO)
         pending_outflows = -sum((item.amount for item in agenda if item.amount < 0), ZERO)
         bill_items = self.bill_agenda(statuses, until=cycle.end)
         card_debt = -sum((item.amount for item in bill_items), ZERO)

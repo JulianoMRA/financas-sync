@@ -8,6 +8,7 @@ from pathlib import Path
 
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
 from financas_sync.config import ConfigError, load_config, resolve_config_dir
+from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
 from financas_sync.painel import Painel, PainelBuilder
 from financas_sync.planning import load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -44,6 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("chave")
     review.add_argument("categoria")
     review.add_argument("--nota", default=None)
+    confirm = commands.add_parser("confirmar", help="Marca um item planejado do mês como feito (ou cancelado)")
+    confirm.add_argument("item", help="Nome do item, como no planejamento.toml")
+    confirm.add_argument("mes", help="Mês do item (YYYY-MM)")
+    confirm.add_argument("--cancelar", action="store_true", help="O item não vai acontecer")
     export = commands.add_parser("export", help="Relatório bruto em Markdown e JSON (formato antigo)")
     today = date.today()
     export.add_argument("--de", dest="date_from", type=date.fromisoformat, default=today.replace(day=1))
@@ -94,7 +99,8 @@ def build_painel(today: date) -> tuple[Painel, datetime | None]:
     categorizer = Categorizer(
         load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH), transactions
     )
-    painel = PainelBuilder(accounts, transactions, bills, planning, categorizer, today).build()
+    confirmations = load_confirmations(REVIEWS_PATH)
+    painel = PainelBuilder(accounts, transactions, bills, planning, categorizer, today, confirmations).build()
     return painel, datetime.fromisoformat(synced_at) if synced_at else None
 
 
@@ -130,6 +136,19 @@ def run_review(key: str, category: str, note: str | None) -> None:
     print(f"{match.date.isoformat()} {match.description}: {category}" + (f" ({note})" if note else ""))
 
 
+def run_confirm(item: str, month: str, cancel: bool) -> None:
+    try:
+        date.fromisoformat(f"{month}-01")
+    except ValueError as error:
+        raise UsageError(f"Mês inválido: {month} (use YYYY-MM).") from error
+    name = load_planning(require_file(PLANNING_PATH)).item_name(item)
+    if name is None:
+        raise UsageError(f"Nenhum item chamado {item!r} no planejamento.toml.")
+    confirmation = Confirmation(name, month, CANCELLED if cancel else DONE)
+    append_confirmation(REVIEWS_PATH, confirmation)
+    print(f"{name} ({month}): {confirmation.state}")
+
+
 def run_export(date_from: date, date_to: date) -> None:
     client, item_ids = pluggy_client()
     items = collect(client, item_ids, date_from, date_to)
@@ -144,8 +163,9 @@ def run_export(date_from: date, date_to: date) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if args.command == "sync":
@@ -156,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
             run_faturas(args.json, args.hoje)
         elif args.command == "revisar":
             run_review(args.chave, args.categoria, args.nota)
+        elif args.command == "confirmar":
+            run_confirm(args.item, args.mes, args.cancelar)
         else:
             run_export(args.date_from, args.date_to)
     except (ConfigError, PluggyError, UsageError) as error:

@@ -81,6 +81,10 @@ class Planning:
         applicable = [budget for budget in self.budgets if budget.start <= month]
         return max(applicable, key=lambda budget: budget.start) if applicable else None
 
+    def item_name(self, name: str) -> str | None:
+        items = [*self.incomes, *self.outflows, *self.subscriptions, *self.planned]
+        return next((item.name for item in items if item.name.lower() == name.lower()), None)
+
     def card(self, number: str) -> CardConfig | None:
         return next((card for card in self.cards if card.number == number), None)
 

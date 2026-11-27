@@ -26,6 +26,15 @@ def test_should_render_headline_agenda_and_reviews() -> None:
     assert "A revisar (1)" in text
 
 
+def test_should_mark_overdue_items_as_not_identified() -> None:
+    painel = build(date(2026, 12, 10), {"planejado": [{"nome": "Passagens", "valor": 360, "data": "2026-12-08"}]})
+
+    text = render_text(render_painel(painel, datetime(2026, 12, 10, 8, 0), datetime(2026, 12, 10, 9, 0)))
+
+    assert "Passagens (não identificado)" in text
+    assert "financas confirmar" in text
+
+
 def test_should_render_cards_and_serialize_painel_to_json() -> None:
     painel = build(date(2026, 12, 10))
 

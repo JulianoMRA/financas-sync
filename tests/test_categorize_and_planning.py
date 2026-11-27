@@ -170,3 +170,16 @@ def review_of(transaction: Transaction, category: str, note: str | None = None) 
         amount=transaction.amount,
         description=transaction.description,
     )
+
+
+def test_should_find_a_planned_item_by_name_ignoring_case() -> None:
+    planning = parse_planning(
+        {
+            "entrada": [{"nome": "Mesada da Vó Zélia", "valor": 550}],
+            "planejado": [{"nome": "Passagens", "valor": 360, "data": "2026-12-08"}],
+        }
+    )
+
+    assert planning.item_name("mesada da vó zélia") == "Mesada da Vó Zélia"
+    assert planning.item_name("Passagens") == "Passagens"
+    assert planning.item_name("Viagem") is None

@@ -3,6 +3,7 @@ from decimal import Decimal
 from typing import Any
 
 from financas_sync.categorize import Categorizer, Review, parse_category_config
+from financas_sync.confirmations import CANCELLED, DONE, Confirmation
 from financas_sync.domain import Account, Bill, Transaction
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import parse_planning
@@ -53,7 +54,12 @@ BASE_TRANSACTIONS = [
 INTER_CLOSED = Bill(id="b1", account_id="inter-card", due_date=date(2026, 12, 1), closing_date=date(2026, 11, 23), total=Decimal("500"), paid=Decimal("500"))
 
 
-def build(today: date, planning_overrides: dict[str, Any] | None = None, transactions: list[Transaction] | None = None) -> Painel:
+def build(
+    today: date,
+    planning_overrides: dict[str, Any] | None = None,
+    transactions: list[Transaction] | None = None,
+    confirmations: list[Confirmation] | None = None,
+) -> Painel:
     planning = parse_planning({**BASE_PLANNING, **(planning_overrides or {})})
     return PainelBuilder(
         [NUBANK, NUBANK_CARD, INTER_CARD],
@@ -62,6 +68,7 @@ def build(today: date, planning_overrides: dict[str, Any] | None = None, transac
         planning,
         Categorizer(CATEGORIES, []),
         today,
+        confirmations or [],
     ).build()
 
 
@@ -152,14 +159,54 @@ def test_should_mark_pattern_income_as_received_once_it_arrives() -> None:
     assert painel.pending_income == Decimal("1300.00")  # only the bolsa of the 28th is still to come
 
 
-def test_should_drop_pattern_items_overdue_for_more_than_the_grace_period() -> None:
+def test_should_flag_overdue_income_instead_of_assuming_it_arrived() -> None:
     planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 1, "padrao": "REPASSE"}]}
 
-    late = build(date(2026, 12, 5), planning, [])
-    forgotten = build(date(2026, 12, 12), planning, [])
+    waiting = build(date(2026, 12, 5), planning, [])
+    overdue = build(date(2026, 12, 12), planning, [])
 
-    assert "Repasse" in [item.name for item in late.agenda]
-    assert "Repasse" not in [item.name for item in forgotten.agenda]
+    assert [(item.name, item.late) for item in waiting.agenda if item.name == "Repasse"] == [("Repasse", False)]
+    assert [(item.name, item.late) for item in overdue.agenda if item.name == "Repasse"] == [("Repasse", True)]
+    # Overdue income is shown but no longer counted as money coming in.
+    assert overdue.pending_income == Decimal("1850.00")
+
+
+def test_should_keep_counting_an_overdue_outflow() -> None:
+    planning = {"saida": [{"nome": "Academia", "valor": 54, "dia": 1, "padrao": "PAULO"}]}
+
+    painel = build(date(2026, 12, 12), planning, [])
+
+    assert [(item.name, item.late) for item in painel.agenda if item.name == "Academia"] == [("Academia", True)]
+    assert painel.pending_outflows == Decimal("147.80")  # Academia + YouTube + iCloud
+
+
+def test_should_flag_a_planned_purchase_without_pattern_once_its_date_passes() -> None:
+    planning = {"planejado": [{"nome": "Passagens", "valor": 360, "data": "2026-12-08"}]}
+
+    painel = build(date(2026, 12, 10), planning)
+
+    assert [(item.name, item.late) for item in painel.agenda if item.name == "Passagens"] == [("Passagens", True)]
+
+
+def test_should_drop_items_confirmed_as_done_or_cancelled() -> None:
+    planning = {
+        "entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 1, "padrao": "REPASSE"}],
+        "planejado": [
+            {"nome": "Passagens", "valor": 360, "data": "2026-12-08"},
+            {"nome": "Viagem", "valor": 2000, "data": "2027-01-05"},
+        ],
+    }
+    confirmations = [
+        Confirmation("Repasse", "2026-12", DONE),
+        Confirmation("Passagens", "2026-12", DONE),
+        Confirmation("Viagem", "2027-01", CANCELLED),
+    ]
+
+    painel = build(date(2026, 12, 12), planning, [], confirmations)
+    unconfirmed = build(date(2026, 12, 12), planning, [])
+
+    assert not {"Repasse", "Passagens"} & {item.name for item in painel.agenda}
+    assert painel.next_cycle.starting_free - unconfirmed.next_cycle.starting_free == Decimal("2360.00")
 
 
 def test_should_not_take_an_incoming_pix_as_payment_of_an_outflow() -> None:

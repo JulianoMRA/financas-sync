@@ -15,6 +15,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
 .venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
+.venv/Scripts/financas confirmar "<item>" <YYYY-MM> [--cancelar]
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
 .venv/Scripts/financas export --de 2026-11-01 --ate 2026-11-30   # relatório bruto antigo (Markdown e JSON)
 ```
@@ -25,7 +26,8 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Livre no caixa:** saldo das contas + entradas que faltam no mês - saídas, assinaturas e gastos planejados que faltam - cartões - reserva que falta aplicar. Cartão normal entra inteiro (gasto no cartão desconta na hora). Cartão `legado` entra com a fatura que fecha dentro do mês (a fatura de novembro, que vence em 01/12, pesa em novembro).
 - **Mês seguinte:** o livre de agora + tudo que está previsto pro mês seguinte.
 - **Pode gastar:** o menor entre o livre no caixa, o que resta dos limites por categoria e o que sobra no fim do mês seguinte depois dos limites dele (gastar agora tira dos dois meses, e o seguinte precisa bancar o próprio dia a dia). Negativo vira "Sem margem: faltam R$ X".
-- **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Item com dia que atrasa mais de 10 dias sai da conta; item sem dia fica pendente até aparecer. Um Pix só que paga vários itens da mesma pessoa no mesmo dia (mesada + repasse) realiza todos.
+- **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Nada é dado como pago por suposição: item com dia que atrasa mais de 10 dias vira "não identificado" (saída continua contando; entrada deixa de contar no caixa). Gasto planejado sem padrão vira "não identificado" quando a data passa. Item sem dia fica pendente até aparecer. Um Pix só que paga vários itens da mesma pessoa no mesmo dia (mesada + repasse) realiza todos.
+- **Confirmar:** `financas confirmar "<item>" <YYYY-MM>` marca um item como feito (`--cancelar` como cancelado). Grava no `revisoes.toml` e tira o item da conta daquele mês.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 - **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
