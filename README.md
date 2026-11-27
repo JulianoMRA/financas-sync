@@ -6,7 +6,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 1. Conectar os bancos em https://meu.pluggy.ai.
 2. Em https://dashboard.pluggy.ai: Applications > sua aplicação > Demo > Connect Account > MeuPluggy. Cada banco vira um item; copiar o id de cada um em "Connected Items".
 3. `cp .env.example .env` e preencher Client ID, Client Secret e os itemIds.
-4. `cp planejamento.toml.example planejamento.toml` e `cp categorias.toml.example categorias.toml`, e preencher. Os dois ficam fora do git.
+4. Copiar `planejamento.toml.example` e `categorias.toml.example` (sem o `.example`) pra pasta de configuração e preencher. A pasta é a do `FINANCAS_CONFIG_DIR` no `.env` (padrão: a raiz do projeto). Os TOMLs ficam fora do git.
 5. `python -m venv .venv` e `.venv/Scripts/python.exe -m pip install -e ".[dev]"`.
 
 ## Uso
@@ -18,7 +18,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
 .venv/Scripts/financas export --de 2026-11-01 --ate 2026-11-30   # relatório bruto antigo (Markdown e JSON)
 ```
-Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` vão pro `revisoes.toml` (fora do git).
+Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` vão pro `revisoes.toml`, na pasta de configuração.
 
 ## Como o painel calcula
 - **Período:** o mês do calendário. A bolsa é uma entrada prevista como as outras.

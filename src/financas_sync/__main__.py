@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
-from financas_sync.config import ConfigError, load_config
+from financas_sync.config import ConfigError, load_config, resolve_config_dir
 from financas_sync.painel import Painel, PainelBuilder
 from financas_sync.planning import load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -19,9 +19,11 @@ from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 DATABASE_PATH = DATA_DIR / "financas.db"
-PLANNING_PATH = PROJECT_ROOT / "planejamento.toml"
-CATEGORIES_PATH = PROJECT_ROOT / "categorias.toml"
-REVIEWS_PATH = PROJECT_ROOT / "revisoes.toml"
+ENV_FILE = PROJECT_ROOT / ".env"
+CONFIG_DIR = resolve_config_dir(ENV_FILE, os.environ, default=PROJECT_ROOT)
+PLANNING_PATH = CONFIG_DIR / "planejamento.toml"
+CATEGORIES_PATH = CONFIG_DIR / "categorias.toml"
+REVIEWS_PATH = CONFIG_DIR / "revisoes.toml"
 LAST_SYNC_KEY = "last_sync"
 SYNCED_AT_KEY = "synced_at"
 
@@ -50,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def pluggy_client() -> tuple[PluggyClient, list[str]]:
-    config = load_config(PROJECT_ROOT / ".env", os.environ)
+    config = load_config(ENV_FILE, os.environ)
     return PluggyClient(config.client_id, config.client_secret), config.item_ids
 
 
@@ -61,7 +63,7 @@ def open_store() -> Store:
 
 def require_file(path: Path) -> Path:
     if not path.exists():
-        raise UsageError(f"Falta {path.name}. Copie {path.name}.example e preencha.")
+        raise UsageError(f"Falta {path}. Copie {path.name}.example e preencha.")
     return path
 
 

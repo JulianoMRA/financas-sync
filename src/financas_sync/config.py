@@ -39,3 +39,11 @@ def read_env_file(env_file: Path) -> dict[str, str]:
         key, value = stripped.split("=", 1)
         values[key.strip()] = value.strip().strip("\"'")
     return values
+
+
+CONFIG_DIR_KEY = "FINANCAS_CONFIG_DIR"
+
+
+def resolve_config_dir(env_file: Path, environment: Mapping[str, str], default: Path) -> Path:
+    value = environment.get(CONFIG_DIR_KEY) or read_env_file(env_file).get(CONFIG_DIR_KEY)
+    return Path(value) if value else default

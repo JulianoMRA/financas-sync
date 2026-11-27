@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from financas_sync.config import ConfigError, load_config
+from financas_sync.config import ConfigError, load_config, resolve_config_dir
 
 
 def write_env_file(directory: Path, content: str) -> Path:
@@ -75,3 +75,21 @@ def test_should_work_without_env_file_when_environment_has_everything(tmp_path: 
     config = load_config(tmp_path / "nao-existe.env", environment=environment)
 
     assert config.item_ids == ["item-a"]
+
+
+def test_should_use_config_dir_from_env_file(tmp_path: Path) -> None:
+    env_file = write_env_file(tmp_path, f"FINANCAS_CONFIG_DIR={tmp_path / 'vault'}\n")
+
+    assert resolve_config_dir(env_file, environment={}, default=tmp_path) == tmp_path / "vault"
+
+
+def test_should_prefer_config_dir_from_environment(tmp_path: Path) -> None:
+    env_file = write_env_file(tmp_path, "FINANCAS_CONFIG_DIR=from-file\n")
+
+    resolved = resolve_config_dir(env_file, environment={"FINANCAS_CONFIG_DIR": str(tmp_path / "env")}, default=tmp_path)
+
+    assert resolved == tmp_path / "env"
+
+
+def test_should_fall_back_to_default_config_dir(tmp_path: Path) -> None:
+    assert resolve_config_dir(tmp_path / "nao-existe.env", environment={}, default=tmp_path) == tmp_path
