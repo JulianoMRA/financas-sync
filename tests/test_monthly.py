@@ -94,3 +94,9 @@ def test_should_keep_markdown_tables_intact_and_names_unrepeated() -> None:
     text = month_markdown(month_report(builder, "2026-12"), datetime(2026, 12, 31, 9, 0), None)
 
     assert "| 10/12 | Transferência Recebida · CARLOS SANTOS | Nubank | R$ 70,00 | a revisar |" in text
+
+
+def test_should_name_planned_income_after_its_plan_item() -> None:
+    categories = {line.on: line.category for line in report(date(2026, 12, 31)).incomes}
+
+    assert categories[date(2026, 12, 20)] == "plano: Mesada"

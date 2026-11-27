@@ -9,6 +9,7 @@ from financas_sync.painel import (
     AgendaItem,
     LimitUsage,
     PainelBuilder,
+    matches_pattern,
     month_cycle,
     occurrences,
     signed,
@@ -93,7 +94,8 @@ def income_lines(builder: PainelBuilder, label: str) -> list[IncomeLine]:
             continue
         if transaction.date > builder.today:
             continue
-        category = builder.categorize(transaction).category
+        planned = next((item for item in builder.recurring_items() if matches_pattern(item, transaction, is_card=False)), None)
+        category = f"plano: {planned.name}" if planned else builder.categorize(transaction).category
         if category == IGNORE:
             continue
         description = display_text(transaction.description, transaction.counterpart)
