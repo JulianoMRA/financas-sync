@@ -82,3 +82,27 @@ def test_should_count_refunds_as_negative_charges_of_the_open_bill() -> None:
     )
 
     assert status.total_debt == Decimal("0.00")
+
+
+def test_should_trust_card_payments_posted_after_closing_when_the_bill_lags() -> None:
+    lagging = Bill(id="b", account_id="card", due_date=date(2026, 12, 1), closing_date=date(2026, 11, 23), total=Decimal("3158.92"), paid=Decimal("709.28"))
+    payment = Transaction(
+        id="pay",
+        account_id="card",
+        date=date(2026, 12, 1),
+        description="PAGAMENTO ON LINE",
+        amount=Decimal("-2449.64"),
+        bill_month="2026-12",
+    )
+    earlier = Transaction(
+        id="pay-1",
+        account_id="card",
+        date=date(2026, 11, 25),
+        description="PAGAMENTO ON LINE",
+        amount=Decimal("-709.28"),
+        bill_month="2026-12",
+    )
+
+    status = card_status(CARD, "Inter Gold", 1, 24, True, [lagging], [earlier, payment])
+
+    assert status.last_closed.remaining == Decimal("0.00")

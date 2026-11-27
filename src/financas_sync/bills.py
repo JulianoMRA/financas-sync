@@ -1,5 +1,5 @@
 import calendar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -80,6 +80,16 @@ def closing_month_of(bill: Bill) -> str:
     return (bill.closing_date or bill.due_date).strftime("%Y-%m")
 
 
+def with_posted_payments(bill: Bill, transactions: list[Transaction]) -> Bill:
+    # Pluggy may refresh the bill after the account, so payments already posted on the card also count.
+    since = bill.closing_date or bill.due_date
+    posted = -sum(
+        (tx.amount for tx in transactions if tx.account_id == bill.account_id and tx.date >= since and is_card_payment(tx)),
+        ZERO,
+    )
+    return replace(bill, paid=max(bill.paid, posted))
+
+
 def card_status(
     account: Account,
     nickname: str,
@@ -90,7 +100,7 @@ def card_status(
     transactions: list[Transaction],
 ) -> CardStatus:
     own_bills = sorted((bill for bill in bills if bill.account_id == account.id), key=lambda bill: bill.due_date)
-    last_closed = own_bills[-1] if own_bills else None
+    last_closed = with_posted_payments(own_bills[-1], transactions) if own_bills else None
     closed_month = closing_month_of(last_closed) if last_closed else ""
     charges: dict[str, Decimal] = {}
     for transaction in transactions:
