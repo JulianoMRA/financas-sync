@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from financas_sync.categorize import Categorizer, parse_category_config
+from financas_sync.categorize import Categorizer, Review, parse_category_config
 from financas_sync.domain import Account, Bill, Transaction
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import parse_planning
@@ -275,3 +275,17 @@ def test_should_keep_two_identical_purchases_as_regular_installments() -> None:
     painel = build(date(2026, 12, 10), transactions=transactions)
 
     assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}
+
+
+def test_should_warn_about_reviews_that_lost_their_transaction() -> None:
+    lost = Review("deadbeef", "Lazer", account_id="nu", on=date(2026, 12, 2), amount=Decimal("-55.00"), description="Show")
+    painel = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        BASE_TRANSACTIONS,
+        [INTER_CLOSED],
+        parse_planning(BASE_PLANNING),
+        Categorizer(CATEGORIES, [lost], BASE_TRANSACTIONS),
+        date(2026, 12, 10),
+    ).build()
+
+    assert [review.description for review in painel.orphan_reviews] == ["Show"]

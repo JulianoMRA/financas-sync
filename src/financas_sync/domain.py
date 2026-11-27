@@ -65,6 +65,8 @@ class Transaction:
     @property
     def key(self) -> str:
         source = f"{self.account_id}|{self.date.isoformat()}|{self.amount}|{self.description.strip().lower()}"
+        if self.installment_number is not None:
+            source += f"|{self.installment_number}"
         return hashlib.sha1(source.encode("utf-8")).hexdigest()[:8]
 
     @property

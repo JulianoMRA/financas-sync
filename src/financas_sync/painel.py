@@ -12,7 +12,7 @@ from financas_sync.bills import (
     is_card_payment,
     is_installment,
 )
-from financas_sync.categorize import Categorizer, direction_of, spend_amount
+from financas_sync.categorize import Categorizer, Review, direction_of, spend_amount
 from financas_sync.domain import Account, Bill, Transaction, month_label
 from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
 
@@ -88,6 +88,7 @@ class Painel:
     spending: tuple[tuple[str, Decimal], ...] = field(default_factory=tuple)
     reviews: tuple[ReviewItem, ...] = field(default_factory=tuple)
     cards: tuple[CardStatus, ...] = field(default_factory=tuple)
+    orphan_reviews: tuple[Review, ...] = field(default_factory=tuple)
 
 
 def clamped_date(year: int, month: int, day: int) -> date:
@@ -357,4 +358,5 @@ class PainelBuilder:
             spending=tuple(sorted(spending.items(), key=lambda pair: -pair[1])),
             reviews=tuple(sorted(reviews, key=lambda review: review.on)),
             cards=tuple(statuses),
+            orphan_reviews=tuple(self._categorizer.orphan_reviews(self._transactions)),
         )

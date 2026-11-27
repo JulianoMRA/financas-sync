@@ -91,7 +91,9 @@ def build_painel(today: date) -> tuple[Painel, datetime | None]:
     if not accounts:
         raise UsageError("Banco local vazio: rode `financas sync` primeiro.")
     planning = load_planning(require_file(PLANNING_PATH))
-    categorizer = Categorizer(load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH))
+    categorizer = Categorizer(
+        load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH), transactions
+    )
     painel = PainelBuilder(accounts, transactions, bills, planning, categorizer, today).build()
     return painel, datetime.fromisoformat(synced_at) if synced_at else None
 
@@ -120,8 +122,12 @@ def run_review(key: str, category: str, note: str | None) -> None:
         store.close()
     if not matches:
         raise UsageError(f"Nenhuma transação com a chave {key}.")
-    append_review(REVIEWS_PATH, Review(key, category, note))
-    print(f"{matches[0].date.isoformat()} {matches[0].description}: {category}" + (f" ({note})" if note else ""))
+    match = matches[0]
+    review = Review(
+        key, category, note, account_id=match.account_id, on=match.date, amount=match.amount, description=match.description
+    )
+    append_review(REVIEWS_PATH, review)
+    print(f"{match.date.isoformat()} {match.description}: {category}" + (f" ({note})" if note else ""))
 
 
 def run_export(date_from: date, date_to: date) -> None:

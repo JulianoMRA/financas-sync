@@ -1,6 +1,8 @@
 import re
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ REVIEW = "revisar"
 IGNORE = "Ignorar"
 INCOME = "entrada"
 OUTFLOW = "saida"
+REVIEW_MATCH_DAYS = 5
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,22 @@ class Review:
     key: str
     category: str
     note: str | None = None
+    account_id: str | None = None
+    on: date | None = None
+    amount: Decimal | None = None
+    description: str | None = None
+
+    def same_purchase(self, transaction: Transaction) -> bool:
+        """A pending transaction may post with another date, and so another key; match it by content near the original day."""
+        if self.on is None or self.account_id != transaction.account_id or self.amount != transaction.amount:
+            return False
+        if abs((transaction.date - self.on).days) > REVIEW_MATCH_DAYS:
+            return False
+        return normalized(self.description or "") == normalized(transaction.description)
+
+
+def normalized(text: str) -> str:
+    return " ".join(text.lower().split())
 
 
 @dataclass(frozen=True)
@@ -56,9 +75,13 @@ def direction_of(transaction: Transaction, is_card: bool) -> str:
 
 
 class Categorizer:
-    def __init__(self, config: CategoryConfig, reviews: list[Review]) -> None:
+    def __init__(
+        self, config: CategoryConfig, reviews: list[Review], transactions: Iterable[Transaction] = ()
+    ) -> None:
         self._config = config
         self._reviews = {review.key: review for review in reviews}
+        live_keys = {transaction.key for transaction in transactions}
+        self._unmatched = [review for review in reviews if review.key not in live_keys]
         self._pluggy = dict(config.pluggy)
 
     @property
@@ -66,7 +89,7 @@ class Categorizer:
         return self._config.variable
 
     def categorize(self, transaction: Transaction, account_nickname: str, is_card: bool) -> Categorization:
-        review = self._reviews.get(transaction.key)
+        review = self.review_for(transaction)
         if review:
             return Categorization(review.category, "revisao", review.note)
         for rule in self._config.rules:
@@ -76,6 +99,27 @@ class Categorizer:
         if pluggy_category:
             return Categorization(pluggy_category, "pluggy")
         return Categorization(None)
+
+    def review_for(self, transaction: Transaction) -> Review | None:
+        exact = self._reviews.get(transaction.key)
+        if exact:
+            return exact
+        return next((review for review in self._unmatched if review.same_purchase(transaction)), None)
+
+    def orphan_reviews(self, transactions: list[Transaction]) -> list[Review]:
+        """Reviews that lost their transaction, ignoring those older than the stored history."""
+        if not transactions:
+            return []
+        oldest = min(transaction.date for transaction in transactions)
+        keys = {transaction.key for transaction in transactions}
+        return [
+            review
+            for review in self._reviews.values()
+            if review.on is not None
+            and review.on >= oldest
+            and review.key not in keys
+            and not any(review.same_purchase(transaction) for transaction in transactions)
+        ]
 
     @staticmethod
     def _matches(rule: Rule, transaction: Transaction, account_nickname: str, is_card: bool) -> bool:
@@ -116,13 +160,32 @@ def load_reviews(path: Path) -> list[Review]:
         return []
     with path.open("rb") as file:
         data = tomllib.load(file)
-    return [Review(entry["chave"], entry["categoria"], entry.get("nota")) for entry in data.get("revisao", [])]
+    return [
+        Review(
+            entry["chave"],
+            entry["categoria"],
+            entry.get("nota"),
+            account_id=entry.get("conta"),
+            on=date.fromisoformat(entry["data"]) if "data" in entry else None,
+            amount=money(entry["valor"]) if "valor" in entry else None,
+            description=entry.get("descricao"),
+        )
+        for entry in data.get("revisao", [])
+    ]
 
 
 def append_review(path: Path, review: Review) -> None:
     lines = ["", "[[revisao]]", f'chave = "{review.key}"', f"categoria = {toml_string(review.category)}"]
     if review.note:
         lines.append(f"nota = {toml_string(review.note)}")
+    if review.account_id is not None:
+        lines.append(f"conta = {toml_string(review.account_id)}")
+    if review.on is not None:
+        lines.append(f'data = "{review.on.isoformat()}"')
+    if review.amount is not None:
+        lines.append(f'valor = "{review.amount}"')
+    if review.description is not None:
+        lines.append(f"descricao = {toml_string(review.description)}")
     with path.open("a", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
 

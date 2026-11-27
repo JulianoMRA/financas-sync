@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -145,3 +146,10 @@ def test_should_record_the_oldest_bank_refresh_time(tmp_path: Path) -> None:
 
     assert store.get_meta("bank_data_at") == "2026-11-26T07:00"
     store.close()
+
+
+def test_should_give_each_installment_of_a_purchase_its_own_key() -> None:
+    first = replace(make_transaction("tx-a", date(2026, 10, 27)), installment_number=1, total_installments=12)
+    second = replace(make_transaction("tx-b", date(2026, 10, 27)), installment_number=2, total_installments=12)
+
+    assert first.key != second.key

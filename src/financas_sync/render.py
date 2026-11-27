@@ -66,6 +66,8 @@ def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> 
     parts.append(render_categories(painel))
     if painel.reviews:
         parts.append(render_reviews(painel))
+    if painel.orphan_reviews:
+        parts.append(render_orphan_reviews(painel))
     return Group(*parts)
 
 
@@ -196,3 +198,12 @@ def to_jsonable(value: Any) -> Any:
 
 def dump_json(value: Any) -> str:
     return json.dumps(to_jsonable(value), ensure_ascii=False, indent=2)
+
+
+def render_orphan_reviews(painel: Painel) -> Text:
+    lines = [f"Revisões que perderam a transação ({len(painel.orphan_reviews)}): confira e revise de novo"]
+    for review in painel.orphan_reviews:
+        day = short_date(review.on) if review.on else "--/--"
+        amount = format_brl(float(abs(review.amount))) if review.amount is not None else ""
+        lines.append(f"  {day} {review.description or review.key} {amount} -> {review.category}")
+    return Text("\n".join(lines), style="yellow")
