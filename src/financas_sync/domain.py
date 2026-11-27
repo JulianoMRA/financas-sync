@@ -1,0 +1,139 @@
+import hashlib
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+JsonObject = dict[str, Any]
+CENT = Decimal("0.01")
+LOCAL_TIMEZONE = timezone(timedelta(hours=-3))
+MONTH_ABBREVIATIONS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+
+def month_label(month: str) -> str:
+    year, number = month.split("-")
+    return f"{MONTH_ABBREVIATIONS[int(number) - 1]}/{year}"
+
+
+def money(value: float | int | str | Decimal | None) -> Decimal:
+    if value is None:
+        return Decimal("0.00")
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def local_date(timestamp: str) -> date:
+    parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return parsed.date()
+    return parsed.astimezone(LOCAL_TIMEZONE).date()
+
+
+@dataclass(frozen=True)
+class Account:
+    id: str
+    item_id: str
+    kind: str
+    name: str
+    number: str
+    balance: Decimal
+    credit_limit: Decimal | None = None
+    available_limit: Decimal | None = None
+
+    @property
+    def is_card(self) -> bool:
+        return self.kind == "CREDIT"
+
+
+@dataclass(frozen=True)
+class Transaction:
+    id: str
+    account_id: str
+    date: date
+    description: str
+    amount: Decimal
+    pluggy_category: str | None = None
+    operation_type: str | None = None
+    bill_month: str | None = None
+    installment_number: int | None = None
+    total_installments: int | None = None
+    counterpart: str | None = None
+
+    @property
+    def key(self) -> str:
+        source = f"{self.account_id}|{self.date.isoformat()}|{self.amount}|{self.description.strip().lower()}"
+        return hashlib.sha1(source.encode("utf-8")).hexdigest()[:8]
+
+    @property
+    def searchable_text(self) -> str:
+        return f"{self.description} {self.counterpart or ''}"
+
+
+@dataclass(frozen=True)
+class Bill:
+    id: str
+    account_id: str
+    due_date: date
+    closing_date: date | None
+    total: Decimal
+    paid: Decimal
+
+    @property
+    def remaining(self) -> Decimal:
+        return max(self.total - self.paid, Decimal("0.00"))
+
+    @property
+    def overpaid(self) -> Decimal:
+        return max(self.paid - self.total, Decimal("0.00"))
+
+
+def account_from_json(raw: JsonObject) -> Account:
+    credit = raw.get("creditData") or {}
+    return Account(
+        id=raw["id"],
+        item_id=raw.get("itemId", ""),
+        kind=raw.get("type", ""),
+        name=raw.get("name", ""),
+        number=str(raw.get("number") or ""),
+        balance=money(raw.get("balance")),
+        credit_limit=money(credit["creditLimit"]) if credit.get("creditLimit") is not None else None,
+        available_limit=money(credit["availableCreditLimit"]) if credit.get("availableCreditLimit") is not None else None,
+    )
+
+
+def transaction_from_json(raw: JsonObject) -> Transaction:
+    card = raw.get("creditCardMetadata") or {}
+    return Transaction(
+        id=raw["id"],
+        account_id=raw["accountId"],
+        date=local_date(raw["date"]),
+        description=raw.get("description") or "",
+        amount=money(raw.get("amount")),
+        pluggy_category=raw.get("category"),
+        operation_type=raw.get("operationType"),
+        bill_month=card.get("billForecastDate"),
+        installment_number=card.get("installmentNumber"),
+        total_installments=card.get("totalInstallments"),
+        counterpart=counterpart_name(raw),
+    )
+
+
+def counterpart_name(raw: JsonObject) -> str | None:
+    payment = raw.get("paymentData") or {}
+    side = "receiver" if raw.get("type") == "DEBIT" else "payer"
+    return (payment.get(side) or {}).get("name")
+
+
+def bill_from_json(raw: JsonObject, account_id: str) -> Bill:
+    closing = raw.get("billClosingDate")
+    return Bill(
+        id=raw["id"],
+        account_id=account_id,
+        due_date=local_date_from_day(raw["dueDate"]),
+        closing_date=local_date_from_day(closing) if closing else None,
+        total=money(raw.get("totalAmount")),
+        paid=sum((money(payment.get("amount")) for payment in raw.get("payments") or []), Decimal("0.00")),
+    )
+
+
+def local_date_from_day(timestamp: str) -> date:
+    return date.fromisoformat(timestamp[:10])

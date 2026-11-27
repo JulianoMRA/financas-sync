@@ -1,7 +1,9 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Protocol
 
+from financas_sync.domain import account_from_json, bill_from_json, transaction_from_json
 from financas_sync.models import AccountData, InvestmentData, ItemData
+from financas_sync.store import Store
 
 JsonObject = dict[str, Any]
 
@@ -48,3 +50,27 @@ def collect_item(client: FinancialDataSource, item_id: str, date_from: date, dat
         investments=investments,
         loans=client.list_loans(item_id),
     )
+
+
+FIRST_SYNC_DAYS = 365
+RESYNC_OVERLAP_DAYS = 35
+
+
+def sync_window(today: date, last_sync: date | None) -> tuple[date, date]:
+    if last_sync is None:
+        return today - timedelta(days=FIRST_SYNC_DAYS), today
+    return min(last_sync, today) - timedelta(days=RESYNC_OVERLAP_DAYS), today
+
+
+def ingest(store: Store, items: list[ItemData], date_from: date, date_to: date) -> int:
+    transaction_count = 0
+    for item in items:
+        store.save_accounts([account_from_json(data.account) for data in item.accounts])
+        for data in item.accounts:
+            account_id = data.account["id"]
+            transactions = [transaction_from_json(raw) for raw in data.transactions]
+            store.replace_transactions(account_id, date_from, date_to, transactions)
+            transaction_count += len(transactions)
+            if data.account.get("type") == "CREDIT":
+                store.replace_bills(account_id, [bill_from_json(raw, account_id) for raw in data.bills])
+    return transaction_count
