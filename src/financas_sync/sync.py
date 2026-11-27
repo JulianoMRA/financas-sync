@@ -1,7 +1,14 @@
 from datetime import date, timedelta
 from typing import Any, Protocol
 
-from financas_sync.domain import account_from_json, bill_from_json, local_datetime, transaction_from_json
+from financas_sync.domain import (
+    account_from_json,
+    bill_from_json,
+    investment_from_json,
+    item_from_json,
+    local_datetime,
+    transaction_from_json,
+)
 from financas_sync.models import AccountData, InvestmentData, ItemData
 from financas_sync.store import Store
 
@@ -68,12 +75,15 @@ def ingest(store: Store, items: list[ItemData], date_from: date, date_to: date) 
     refreshed = [local_datetime(item.item["lastUpdatedAt"]) for item in items if item.item.get("lastUpdatedAt")]
     if refreshed:
         store.set_meta(BANK_DATA_KEY, min(refreshed).isoformat(timespec="minutes"))
+    store.save_items([item_from_json(item.item) for item in items])
     for item in items:
+        store.replace_investments(item.item["id"], [investment_from_json(data.investment) for data in item.investments])
         store.save_accounts([account_from_json(data.account) for data in item.accounts])
         for data in item.accounts:
             account_id = data.account["id"]
             transactions = [transaction_from_json(raw) for raw in data.transactions]
-            store.replace_transactions(account_id, date_from, date_to, transactions)
+            raw_by_id = {raw["id"]: raw for raw in data.transactions}
+            store.replace_transactions(account_id, date_from, date_to, transactions, raw_by_id)
             transaction_count += len(transactions)
             if data.account.get("type") == "CREDIT":
                 store.replace_bills(account_id, [bill_from_json(raw, account_id) for raw in data.bills])
