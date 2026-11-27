@@ -16,6 +16,7 @@ from financas_sync.health import Health
 from financas_sync.painel import Painel
 from financas_sync.projection import Projection
 from financas_sync.report import format_brl
+from financas_sync.reserve import ReserveStatus
 from financas_sync.simulation import Scenario, Simulation
 
 BAR_WIDTH = 20
@@ -188,7 +189,7 @@ def print_rich(renderable: Any) -> None:
 def to_jsonable(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         result = {field.name: to_jsonable(getattr(value, field.name)) for field in dataclasses.fields(value)}
-        for name in ("remaining", "total_debt", "free", "slack", "lowest"):
+        for name in ("remaining", "total_debt", "free", "slack", "lowest", "gap"):
             if hasattr(value, name) and name not in result:
                 result[name] = to_jsonable(getattr(value, name))
         return result
@@ -340,3 +341,16 @@ def render_status(health: Health) -> Group:
     parts: list[Any] = [table, Text(f"Client Secret do Pluggy vale até: {secret}")]
     parts.append(render_warnings(health.warnings) if health.warnings else Text("Tudo certo com as conexões.", style="green"))
     return Group(*parts)
+
+
+def render_reserve(status: ReserveStatus) -> Text:
+    parts: list[Any] = [("Reserva: ", "bold"), (f"{format_brl(float(status.balance))} investidos", "")]
+    if status.planned_to_date > 0:
+        parts.append((f" (plano até agora: {format_brl(float(status.planned_to_date))}", "dim"))
+        if status.gap > 0:
+            parts.append((f"; faltam {format_brl(float(status.gap))}", "yellow"))
+        parts.append((")", "dim"))
+    if status.planned_this_month > 0:
+        applied = format_brl(float(status.applied_this_month))
+        parts.append((f" · este mês {applied} de {format_brl(float(status.planned_this_month))}", ""))
+    return Text.assemble(*parts)

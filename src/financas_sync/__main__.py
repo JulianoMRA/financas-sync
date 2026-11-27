@@ -10,7 +10,7 @@ from pathlib import Path
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
 from financas_sync.config import ConfigError, load_config, resolve_config_dir, secret_expiry
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
-from financas_sync.domain import Account, BankItem, Bill, Transaction
+from financas_sync.domain import Account, BankItem, Bill, Investment, Transaction
 from financas_sync.health import Health, check_health
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
@@ -24,10 +24,12 @@ from financas_sync.render import (
     render_cash_flow,
     render_painel,
     render_projection,
+    render_reserve,
     render_simulation,
     render_status,
     render_warnings,
 )
+from financas_sync.reserve import ReserveStatus, reserve_status
 from financas_sync.simulation import Scenario, SimulationError, simulate
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
@@ -134,6 +136,7 @@ class Inputs:
     confirmations: list[Confirmation]
     synced_at: datetime | None
     items: list[BankItem]
+    investments: list[Investment]
 
     def builder(self, today: date, planning: Planning | None = None) -> PainelBuilder:
         return PainelBuilder(
@@ -152,7 +155,7 @@ def load_inputs() -> Inputs:
     try:
         accounts, transactions, bills = store.accounts(), store.transactions(), store.bills()
         synced_at = store.get_meta(BANK_DATA_KEY) or store.get_meta(SYNCED_AT_KEY)
-        items = store.items()
+        items, investments = store.items(), store.investments()
     finally:
         store.close()
     if not accounts:
@@ -169,6 +172,7 @@ def load_inputs() -> Inputs:
         load_confirmations(REVIEWS_PATH),
         datetime.fromisoformat(synced_at) if synced_at else None,
         items,
+        investments,
     )
 
 
@@ -237,14 +241,22 @@ def run_projection(months: int, as_json: bool, today: date | None, detailed: boo
 
 def run_painel(as_json: bool, today: date | None) -> None:
     inputs = load_inputs()
-    painel, synced_at = inputs.builder(today or date.today()).build(), inputs.synced_at
+    builder = inputs.builder(today or date.today())
+    painel, synced_at = builder.build(), inputs.synced_at
     warnings = current_health(inputs).warnings
+    reserve = current_reserve(inputs, builder)
     if as_json:
-        print(dump_json({"synced_at": synced_at, "alertas": warnings, "painel": painel}))
+        print(dump_json({"synced_at": synced_at, "alertas": warnings, "reserva": reserve, "painel": painel}))
         return
     if warnings:
         print_rich(render_warnings(warnings))
     print_rich(render_painel(painel, synced_at, datetime.now()))
+    print_rich(render_reserve(reserve))
+
+
+def current_reserve(inputs: Inputs, builder: PainelBuilder) -> ReserveStatus:
+    cycle = month_cycle(builder.today)
+    return reserve_status(inputs.investments, inputs.planning, builder.reserve_applied(cycle), cycle.label)
 
 
 def run_faturas(as_json: bool, today: date | None) -> None:

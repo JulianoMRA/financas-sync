@@ -14,10 +14,12 @@ from financas_sync.render import (
     render_cash_flow,
     render_painel,
     render_projection,
+    render_reserve,
     render_simulation,
     render_status,
     render_warnings,
 )
+from financas_sync.reserve import ReserveStatus
 from financas_sync.simulation import Scenario, simulate
 from tests.test_cashflow import flow
 from tests.test_painel import NUBANK, build
@@ -119,3 +121,13 @@ def test_should_render_cards_and_serialize_painel_to_json() -> None:
 
     assert "Inter Gold (legado)" in render_text(render_cards(list(painel.cards)))
     assert '"can_spend": "2206.20"' in dump_json(painel)
+
+
+def test_should_render_the_reserve_against_the_plan() -> None:
+    status = ReserveStatus(Decimal("620.50"), Decimal("1000.00"), Decimal("150.00"), Decimal("400.00"))
+
+    text = render_text(render_reserve(status))
+
+    assert "Reserva: R$ 620,50 investidos" in text
+    assert "faltam R$ 379,50" in text
+    assert "este mês R$ 150,00 de R$ 400,00" in text
