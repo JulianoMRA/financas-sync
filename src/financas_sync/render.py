@@ -15,6 +15,7 @@ from financas_sync.domain import month_label
 from financas_sync.painel import Painel
 from financas_sync.projection import Projection
 from financas_sync.report import format_brl
+from financas_sync.simulation import Scenario, Simulation
 
 BAR_WIDTH = 20
 STALE_HOURS = 24
@@ -263,3 +264,56 @@ def render_cash_flow(flow: CashFlow) -> Group:
             Text.assemble((f"Dia mais apertado: {short_date(lowest.on)}, saldo de ", "bold"), money_text(lowest.balance))
         )
     return Group(*parts)
+
+
+def scenario_label(scenario: Scenario) -> str:
+    amount = format_brl(float(scenario.amount))
+    if scenario.income:
+        kind = "entrada mensal" if scenario.monthly else "entrada"
+    elif scenario.monthly:
+        kind = "por mês" + (f" até {month_label(scenario.until)}" if scenario.until else "")
+    elif scenario.installments > 1:
+        kind = f"em {scenario.installments}x" + (f" no {scenario.card}" if scenario.card else "")
+    else:
+        kind = "à vista"
+    return f"E se: {scenario.name}, {amount} {kind}, a partir de {short_date(scenario.on)}/{scenario.on.year}"
+
+
+def render_simulation(simulation: Simulation) -> Group:
+    table = Table(title=scenario_label(simulation.scenario) + " (R$)", title_justify="left")
+    for column in ("Mês", "Folga antes", "Folga depois", "Acumulado antes", "Acumulado depois"):
+        table.add_column(column, justify="left" if column == "Mês" else "right")
+    for row in simulation.rows:
+        changed = row.before.slack != row.after.slack
+        table.add_row(
+            month_label(row.label),
+            amount_cell(row.before.slack),
+            amount_cell(row.after.slack),
+            amount_cell(row.before.carry),
+            amount_cell(row.after.carry),
+            style="bold" if changed else "dim",
+        )
+    verdict = simulation_verdict(simulation)
+    return Group(table, verdict) if verdict else Group(table)
+
+
+def simulation_verdict(simulation: Simulation) -> Text | None:
+    lowest = simulation.after.lowest
+    if lowest is None:
+        return None
+    if lowest.carry >= 0:
+        return Text.assemble(
+            (f"Cabe: o menor acumulado fica em {month_label(lowest.label)}, com ", "bold"), money_text(lowest.carry)
+        )
+    # Only months the scenario pushes below zero (or deeper) count against it; the plan may already be negative.
+    worse = next((row for row in simulation.rows if row.after.carry < 0 and row.after.carry < row.before.carry), None)
+    if worse is None:
+        first = next(row for row in simulation.after.rows if row.carry < 0)
+        return Text(
+            f"Não piora o plano, mas o acumulado já fica negativo em {month_label(first.label)} sem isso.", style="yellow"
+        )
+    return Text.assemble(
+        (f"Não cabe: o acumulado fica negativo em {month_label(worse.label)} e chega a ", "bold red"),
+        money_text(lowest.carry, positive_style="bold red"),
+        (f" em {month_label(lowest.label)}", "bold red"),
+    )

@@ -1,7 +1,10 @@
+from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
 
 from rich.console import Console
 
+from financas_sync.planning import Planned
 from financas_sync.render import (
     dump_json,
     month_label,
@@ -9,10 +12,13 @@ from financas_sync.render import (
     render_cash_flow,
     render_painel,
     render_projection,
+    render_simulation,
 )
+from financas_sync.simulation import Scenario, simulate
 from tests.test_cashflow import flow
 from tests.test_painel import build
 from tests.test_projection import projection
+from tests.test_simulation import PLANNING, builder_for
 
 
 def render_text(renderable: object) -> str:
@@ -63,6 +69,31 @@ def test_should_render_the_cash_flow_and_its_tightest_day() -> None:
     assert "Viagem" in text
     assert "Dia mais apertado: 12/12, saldo de -R$ 200,00" in text
     assert "coberto pelos limites" in text
+
+
+def test_should_say_when_a_simulated_purchase_does_not_fit() -> None:
+    result = simulate(builder_for, PLANNING, Scenario("Notebook", Decimal("6000"), on=date(2027, 2, 10)), 4)
+
+    text = render_text(render_simulation(result))
+
+    assert "E se: Notebook" in text
+    assert "Não cabe: o acumulado fica negativo em fev/2027" in text
+
+
+def test_should_say_when_a_simulated_purchase_fits() -> None:
+    result = simulate(builder_for, PLANNING, Scenario("Fone", Decimal("300"), on=date(2027, 1, 5), installments=3), 4)
+
+    assert "Cabe:" in render_text(render_simulation(result))
+
+
+def test_should_not_blame_the_scenario_for_a_month_that_was_already_negative() -> None:
+    planning = replace(PLANNING, planned=(Planned("Notebook", Decimal("6000"), date(2027, 2, 10)),))
+
+    result = simulate(builder_for, planning, Scenario("Freela", Decimal("800"), on=date(2027, 3, 15), income=True), 4)
+    text = render_text(render_simulation(result))
+
+    assert "Não piora o plano" in text
+    assert "já fica negativo em fev/2027" in text
 
 
 def test_should_render_cards_and_serialize_painel_to_json() -> None:

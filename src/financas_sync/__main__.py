@@ -4,6 +4,7 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
@@ -15,7 +16,16 @@ from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
 from financas_sync.cashflow import cash_flow
 from financas_sync.projection import project
-from financas_sync.render import dump_json, print_rich, render_cards, render_cash_flow, render_painel, render_projection
+from financas_sync.render import (
+    dump_json,
+    print_rich,
+    render_cards,
+    render_cash_flow,
+    render_painel,
+    render_projection,
+    render_simulation,
+)
+from financas_sync.simulation import Scenario, SimulationError, simulate
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
 from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
@@ -53,6 +63,17 @@ def build_parser() -> argparse.ArgumentParser:
     flow.add_argument("--ate", type=date.fromisoformat, default=None, help="Até quando (padrão: fim do mês seguinte)")
     flow.add_argument("--json", action="store_true", help="Saída em JSON")
     flow.add_argument("--hoje", type=date.fromisoformat, default=None, help="Simula outra data (YYYY-MM-DD)")
+    simulation = commands.add_parser("simular", help="E se eu comprar, assinar ou receber algo? Não grava nada")
+    simulation.add_argument("nome")
+    simulation.add_argument("valor", type=Decimal, help="Valor total (ou por mês, com --mensal)")
+    simulation.add_argument("--data", type=date.fromisoformat, default=None, help="Quando (padrão: hoje)")
+    simulation.add_argument("--parcelas", type=int, default=1, help="Parcelado no cartão")
+    simulation.add_argument("--cartao", default=None, help="Apelido do cartão (padrão: o primeiro em uso)")
+    simulation.add_argument("--mensal", action="store_true", help="Repete todo mês")
+    simulation.add_argument("--ate", default=None, help="Último mês do --mensal (YYYY-MM)")
+    simulation.add_argument("--entrada", action="store_true", help="É dinheiro entrando")
+    simulation.add_argument("--meses", type=int, default=12)
+    simulation.add_argument("--json", action="store_true", help="Saída em JSON")
     review = commands.add_parser("revisar", help="Categoriza uma transação da lista 'a revisar'")
     review.add_argument("chave")
     review.add_argument("categoria")
@@ -157,6 +178,29 @@ def run_cash_flow(until: date | None, as_json: bool, today: date | None) -> None
     print_rich(render_cash_flow(result))
 
 
+def run_simulation(args: argparse.Namespace) -> None:
+    inputs = load_inputs()
+    today = date.today()
+    scenario = Scenario(
+        name=args.nome,
+        amount=args.valor,
+        on=args.data or today,
+        installments=args.parcelas,
+        card=args.cartao,
+        monthly=args.mensal,
+        until=args.ate,
+        income=args.entrada,
+    )
+    try:
+        result = simulate(lambda planning: inputs.builder(today, planning), inputs.planning, scenario, args.meses)
+    except SimulationError as error:
+        raise UsageError(str(error)) from error
+    if args.json:
+        print(dump_json(result))
+        return
+    print_rich(render_simulation(result))
+
+
 def run_projection(months: int, as_json: bool, today: date | None, detailed: bool) -> None:
     result = project(load_inputs().builder(today or date.today()), months)
     if as_json:
@@ -239,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
             run_review(args.chave, args.categoria, args.nota)
         elif args.command == "fluxo":
             run_cash_flow(args.ate, args.json, args.hoje)
+        elif args.command == "simular":
+            run_simulation(args)
         elif args.command == "projecao":
             run_projection(args.meses, args.json, args.hoje, args.detalhe)
         elif args.command == "confirmar":
