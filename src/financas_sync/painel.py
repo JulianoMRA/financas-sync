@@ -4,7 +4,14 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from financas_sync.bills import CardStatus, card_status, is_card_payment
+from financas_sync.bills import (
+    CardStatus,
+    anticipated_installments,
+    card_status,
+    due_date_for,
+    is_card_payment,
+    is_installment,
+)
 from financas_sync.categorize import Categorizer, direction_of, spend_amount
 from financas_sync.domain import Account, Bill, Transaction, month_label
 from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
@@ -259,13 +266,23 @@ class PainelBuilder:
             ZERO,
         )
 
+    def spend_date(self, transaction: Transaction, account: Account) -> date:
+        """Installments count in the month their bill is due; everything else on the day it happened."""
+        card = self._planning.card(account.number)
+        if account.is_card and card and is_installment(transaction) and transaction.bill_month:
+            return due_date_for(transaction.bill_month, card.due_day, card.closing_day)
+        return transaction.date
+
     def spending_and_reviews(self, cycle: Cycle) -> tuple[dict[str, Decimal], list[ReviewItem]]:
         spending: dict[str, Decimal] = {}
         reviews: list[ReviewItem] = []
         planned_items = [*self._planning.incomes, *self._planning.outflows, *self._planning.subscriptions]
+        anticipated = anticipated_installments(self._transactions)
         for tx in self._transactions:
             account = self._accounts[tx.account_id]
-            if not cycle.start <= tx.date <= self._today or self.is_legacy_card(account):
+            if tx.id in anticipated or self.is_legacy_card(account) or tx.date > self._today:
+                continue
+            if not cycle.start <= self.spend_date(tx, account) <= cycle.end:
                 continue
             if account.is_card and is_card_payment(tx):
                 continue

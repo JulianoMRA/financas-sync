@@ -28,6 +28,7 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Item com dia que atrasa mais de 10 dias sai da conta; item sem dia fica pendente até aparecer. Um Pix só que paga vários itens da mesma pessoa no mesmo dia (mesada + repasse) realiza todos.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
+- **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
 
 ## Testes
 ```

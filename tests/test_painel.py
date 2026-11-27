@@ -224,3 +224,54 @@ def test_should_drop_a_planned_purchase_once_it_shows_up() -> None:
 
     assert "Roupa" in [item.name for item in waiting.agenda]
     assert "Roupa" not in [item.name for item in done.agenda]
+
+
+def installment(tx_id: str, day: date, number: int, total: int, bill_month: str, amount: str = "50.00") -> Transaction:
+    return tx(
+        tx_id,
+        NUBANK_CARD,
+        day,
+        amount,
+        f"Mercado*Mercadolivre {number}/{total}",
+        pluggy_category="Food delivery",
+        bill_month=bill_month,
+        installment_number=number,
+        total_installments=total,
+    )
+
+
+def test_should_count_each_installment_in_the_month_its_bill_is_due() -> None:
+    transactions = [
+        installment("p2", date(2026, 10, 20), 2, 3, "2026-12"),
+        installment("p3", date(2026, 10, 20), 3, 3, "2027-01"),
+    ]
+
+    december = build(date(2026, 12, 10), transactions=transactions)
+    january = build(date(2027, 1, 10), transactions=transactions)
+
+    assert dict(december.spending) == {"Alimentação": Decimal("50.00")}
+    assert dict(january.spending) == {"Alimentação": Decimal("50.00")}
+
+
+def test_should_keep_anticipated_installments_out_of_spending_and_reviews() -> None:
+    transactions = [
+        installment("p4", date(2026, 11, 15), 4, 6, "2026-12"),
+        installment("p5", date(2026, 11, 25), 5, 6, "2026-12"),
+        installment("p6", date(2026, 11, 25), 6, 6, "2026-12"),
+    ]
+
+    painel = build(date(2026, 12, 10), transactions=transactions)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("50.00")}
+    assert painel.reviews == ()
+
+
+def test_should_keep_two_identical_purchases_as_regular_installments() -> None:
+    transactions = [
+        installment("a1", date(2026, 12, 2), 1, 2, "2026-12"),
+        installment("b1", date(2026, 12, 3), 1, 2, "2026-12"),
+    ]
+
+    painel = build(date(2026, 12, 10), transactions=transactions)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}

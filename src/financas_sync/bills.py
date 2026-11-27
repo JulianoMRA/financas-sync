@@ -1,4 +1,5 @@
 import calendar
+import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -8,6 +9,7 @@ from financas_sync.domain import Account, Bill, Transaction
 PAYMENT_CATEGORIES = {"Credit card payment"}
 PAYMENT_OPERATIONS = {"PAGAMENTO_FATURA"}
 ZERO = Decimal("0.00")
+INSTALLMENT_SUFFIX = re.compile(r"\s*\d{1,2}/\d{1,2}\s*$")
 
 
 @dataclass(frozen=True)
@@ -124,3 +126,23 @@ def card_status(
             )
         )
     return CardStatus(account, nickname, legacy, last_closed, tuple(open_bills))
+
+
+def is_installment(transaction: Transaction) -> bool:
+    return (transaction.total_installments or 0) > 1 and transaction.bill_month is not None
+
+
+def anticipated_installments(transactions: list[Transaction]) -> set[str]:
+    # An anticipation posts several installments of one purchase on the same bill; all but the earliest are old debt paid early.
+    groups: dict[tuple[str, str, Decimal, int | None, str | None], list[Transaction]] = {}
+    for transaction in transactions:
+        if not is_installment(transaction):
+            continue
+        purchase = INSTALLMENT_SUFFIX.sub("", transaction.description).strip().lower()
+        key = (transaction.account_id, purchase, transaction.amount, transaction.total_installments, transaction.bill_month)
+        groups.setdefault(key, []).append(transaction)
+    anticipated: set[str] = set()
+    for group in groups.values():
+        earliest = min(transaction.installment_number or 0 for transaction in group)
+        anticipated.update(transaction.id for transaction in group if (transaction.installment_number or 0) > earliest)
+    return anticipated
