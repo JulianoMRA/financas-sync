@@ -21,11 +21,15 @@ def money(value: float | int | str | Decimal | None) -> Decimal:
     return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def local_date(timestamp: str) -> date:
+def local_datetime(timestamp: str) -> datetime:
     parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
-        return parsed.date()
-    return parsed.astimezone(LOCAL_TIMEZONE).date()
+        return parsed
+    return parsed.astimezone(LOCAL_TIMEZONE).replace(tzinfo=None)
+
+
+def local_date(timestamp: str) -> date:
+    return local_datetime(timestamp).date()
 
 
 @dataclass(frozen=True)

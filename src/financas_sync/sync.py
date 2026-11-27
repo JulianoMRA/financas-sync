@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 from typing import Any, Protocol
 
-from financas_sync.domain import account_from_json, bill_from_json, transaction_from_json
+from financas_sync.domain import account_from_json, bill_from_json, local_datetime, transaction_from_json
 from financas_sync.models import AccountData, InvestmentData, ItemData
 from financas_sync.store import Store
 
@@ -52,6 +52,7 @@ def collect_item(client: FinancialDataSource, item_id: str, date_from: date, dat
     )
 
 
+BANK_DATA_KEY = "bank_data_at"
 FIRST_SYNC_DAYS = 365
 RESYNC_OVERLAP_DAYS = 35
 
@@ -64,6 +65,9 @@ def sync_window(today: date, last_sync: date | None) -> tuple[date, date]:
 
 def ingest(store: Store, items: list[ItemData], date_from: date, date_to: date) -> int:
     transaction_count = 0
+    refreshed = [local_datetime(item.item["lastUpdatedAt"]) for item in items if item.item.get("lastUpdatedAt")]
+    if refreshed:
+        store.set_meta(BANK_DATA_KEY, min(refreshed).isoformat(timespec="minutes"))
     for item in items:
         store.save_accounts([account_from_json(data.account) for data in item.accounts])
         for data in item.accounts:

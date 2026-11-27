@@ -132,3 +132,16 @@ def test_should_ingest_accounts_transactions_and_card_bills(tmp_path: Path) -> N
     assert [account.id for account in store.accounts()] == ["card-1"]
     assert [bill.id for bill in store.bills()] == ["bill-1"]
     store.close()
+
+
+def test_should_record_the_oldest_bank_refresh_time(tmp_path: Path) -> None:
+    store = Store(tmp_path / "test.db")
+    items = [
+        ItemData(item={"id": "a", "lastUpdatedAt": "2026-11-26T23:29:44.942Z"}),
+        ItemData(item={"id": "b", "lastUpdatedAt": "2026-11-26T10:00:00.000Z"}),
+    ]
+
+    ingest(store, items, date(2026, 11, 1), date(2026, 11, 26))
+
+    assert store.get_meta("bank_data_at") == "2026-11-26T07:00"
+    store.close()

@@ -14,7 +14,7 @@ from financas_sync.pluggy_client import PluggyClient, PluggyError
 from financas_sync.render import dump_json, print_rich, render_cards, render_painel
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
-from financas_sync.sync import collect, ingest, sync_window
+from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -83,7 +83,7 @@ def build_painel(today: date) -> tuple[Painel, datetime | None]:
     store = open_store()
     try:
         accounts, transactions, bills = store.accounts(), store.transactions(), store.bills()
-        synced_at = store.get_meta(SYNCED_AT_KEY)
+        synced_at = store.get_meta(BANK_DATA_KEY) or store.get_meta(SYNCED_AT_KEY)
     finally:
         store.close()
     if not accounts:
