@@ -381,3 +381,39 @@ def test_should_accept_another_amount_within_the_item_tolerance() -> None:
     painel = build(date(2026, 12, 10), planning, posted)
 
     assert "Claro" not in [item.name for item in painel.agenda]
+
+
+def test_should_use_each_transaction_for_one_item_only() -> None:
+    planning = {
+        "entrada": [
+            *BASE_PLANNING["entrada"],
+            {"nome": "Repasse A", "valor": 120, "dia": 20, "padrao": "JOSE SILVA"},
+            {"nome": "Repasse B", "valor": 120, "dia": 22, "padrao": "JOSE SILVA"},
+        ]
+    }
+    one = [*BASE_TRANSACTIONS, tx("repasse", NUBANK, date(2026, 12, 21), "120.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 23), planning, one)
+
+    assert len([item for item in painel.agenda if item.name.startswith("Repasse")]) == 1
+
+
+def test_should_list_a_pix_from_a_planned_person_outside_the_item_window_as_unplanned_income() -> None:
+    early = [*BASE_TRANSACTIONS, tx("presente", NUBANK, date(2026, 12, 5), "550.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 6), transactions=early)
+
+    assert ("Transferência Recebida|JOSE SILVA COSTA", "entrada") in [(item.description, item.direction) for item in painel.reviews]
+    assert "Mesada" in [item.name for item in painel.agenda]
+
+
+def test_should_keep_a_planned_purchase_out_of_the_limits_once_it_shows_up() -> None:
+    planning = {"planejado": [{"nome": "Roupa", "valor": 300, "data": "2026-12-16", "padrao": "INDITEX"}]}
+    bought = [
+        *BASE_TRANSACTIONS,
+        tx("roupa", NUBANK_CARD, date(2026, 12, 12), "289.00", "INDITEX BRASIL", pluggy_category="Food delivery", bill_month="2027-01"),
+    ]
+
+    painel = build(date(2026, 12, 13), planning, bought)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}

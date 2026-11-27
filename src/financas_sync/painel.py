@@ -153,27 +153,29 @@ def close_to(value: Decimal, target: Decimal, tolerance: Decimal) -> bool:
     return abs(value - target) <= target * tolerance
 
 
-def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, combined: Decimal | None = None) -> bool:
+def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, target: Decimal | None = None) -> bool:
     if not item.pattern or re.search(item.pattern, transaction.searchable_text, re.IGNORECASE) is None:
         return False
     if direction_of(transaction, is_card) != item.direction:
         return False
-    amount = abs(transaction.amount)
-    return close_to(amount, item.amount, item.tolerance) or (combined is not None and close_to(amount, combined, item.tolerance))
+    return close_to(abs(transaction.amount), target if target is not None else item.amount, item.tolerance)
 
 
-def is_realized(
-    item: Recurring,
-    on: date,
-    candidates: list[tuple[Transaction, bool]],
-    today: date,
-    cycle_start: date,
-    combined: Decimal | None = None,
-) -> bool:
-    if not item.pattern:
-        return on < today
+def in_window(item: Recurring, on: date, transaction: Transaction, cycle_start: date) -> bool:
     earliest = on - REALIZED_LOOKBACK if item.day is not None else cycle_start
-    return any(tx.date >= earliest and matches_pattern(item, tx, is_card, combined) for tx, is_card in candidates)
+    return transaction.date >= earliest
+
+
+def closest(transactions: list[Transaction], on: date) -> Transaction | None:
+    return min(transactions, key=lambda transaction: (abs((transaction.date - on).days), transaction.id), default=None)
+
+
+@dataclass(frozen=True)
+class PlanMatches:
+    """Plan items settled by a bank transaction, and the transaction that settled each."""
+
+    settled: frozenset[tuple[str, date]] = frozenset()
+    by_transaction: dict[str, str] = field(default_factory=dict)
 
 
 def is_overdue(item: Recurring, on: date, today: date) -> bool:
@@ -270,44 +272,85 @@ class PainelBuilder:
         # A subscription stays pending until it posts; once posted it is already inside the card bill.
         return [*self._planning.incomes, *self._planning.outflows, *self._planning.subscriptions]
 
-    def pending_agenda(self, cycle: Cycle) -> list[AgendaItem]:
-        in_cycle = [
-            (tx, self._accounts[tx.account_id].is_card)
-            for tx in self._transactions
-            if cycle.start - REALIZED_LOOKBACK <= tx.date <= cycle.end
+    def candidates(self, cycle: Cycle) -> list[tuple[Transaction, bool]]:
+        return [
+            (transaction, self._accounts[transaction.account_id].is_card)
+            for transaction in self._transactions
+            if cycle.start - REALIZED_LOOKBACK <= transaction.date <= cycle.end
         ]
-        scheduled = [(item, on) for item in self.recurring_items() for on in occurrences(item, cycle)]
-        # One Pix often pays several items from the same person on the same day (mesada + repasse).
-        combined: dict[tuple[str | None, str, date], Decimal] = {}
+
+    def plan_matches(self, cycle: Cycle) -> PlanMatches:
+        """Each transaction settles at most one item, or one same-day group paid with a single Pix (mesada + repasse)."""
+        candidates = self.candidates(cycle)
+        used: dict[str, str] = {}
+        settled: set[tuple[str, date]] = set()
+
+        def settle(items: list[Recurring], on: date, target: Decimal) -> None:
+            first = items[0]
+            options = [
+                transaction
+                for transaction, is_card in candidates
+                if transaction.id not in used
+                and in_window(first, on, transaction, cycle.start)
+                and matches_pattern(first, transaction, is_card, target)
+            ]
+            chosen = closest(options, on)
+            if chosen:
+                used[chosen.id] = " + ".join(item.name for item in items)
+                settled.update((item.name, on) for item in items)
+
+        scheduled = sorted(
+            ((item, on) for item in self.recurring_items() if item.pattern for on in occurrences(item, cycle)),
+            key=lambda pair: (pair[1], pair[0].name),
+        )
+        groups: dict[tuple[str | None, str, date], list[Recurring]] = {}
         for item, on in scheduled:
-            group = (item.pattern, item.direction, on)
-            combined[group] = combined.get(group, ZERO) + item.amount
-        agenda: list[AgendaItem] = []
+            groups.setdefault((item.pattern, item.direction, on), []).append(item)
+        for (_, _, on), items in groups.items():
+            if len(items) > 1:
+                settle(items, on, sum((item.amount for item in items), ZERO))
         for item, on in scheduled:
-            if self.is_confirmed(item.name, on):
+            if (item.name, on) not in settled:
+                settle([item], on, item.amount)
+        for planned in self._planning.planned:
+            if not planned.pattern or not cycle.start <= planned.on <= cycle.end:
                 continue
-            group_total = combined[(item.pattern, item.direction, on)]
-            together = group_total if group_total != item.amount else None
-            if not is_realized(item, on, in_cycle, self._today, cycle.start, together):
-                late = is_overdue(item, on, self._today)
-                agenda.append(AgendaItem(on, item.name, signed(item), item.direction, late, item.card))
+            options = [
+                transaction
+                for transaction, is_card in candidates
+                if transaction.id not in used
+                and direction_of(transaction, is_card) == OUTFLOW
+                and re.search(planned.pattern, transaction.searchable_text, re.IGNORECASE)
+            ]
+            chosen = closest(options, planned.on)
+            if chosen:
+                used[chosen.id] = planned.name
+                settled.add((planned.name, planned.on))
+        return PlanMatches(frozenset(settled), used)
+
+    def plan_transactions(self, cycle: Cycle) -> dict[str, str]:
+        """Transactions that settle a plan item of this cycle, or of the next one paid a few days early."""
+        return {**self.plan_matches(next_month_cycle(cycle)).by_transaction, **self.plan_matches(cycle).by_transaction}
+
+    def pending_agenda(self, cycle: Cycle) -> list[AgendaItem]:
+        settled = self.plan_matches(cycle).settled
+        agenda: list[AgendaItem] = []
+        for item in self.recurring_items():
+            for on in occurrences(item, cycle):
+                if self.is_confirmed(item.name, on):
+                    continue
+                paid = (item.name, on) in settled if item.pattern else on < self._today
+                if not paid:
+                    late = is_overdue(item, on, self._today)
+                    agenda.append(AgendaItem(on, item.name, signed(item), item.direction, late, item.card))
         for planned in self._planning.planned:
             if not cycle.start <= planned.on <= cycle.end or self.is_confirmed(planned.name, planned.on):
                 continue
-            if self.planned_done(planned, in_cycle):
+            if (planned.name, planned.on) in settled:
                 continue
             late = is_planned_overdue(planned, self._today)
             agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, PLANNED_KIND, late, planned.card))
         return agenda
-
-    @staticmethod
-    def planned_done(planned: Planned, candidates: list[tuple[Transaction, bool]]) -> bool:
-        if not planned.pattern:
-            return False
-        return any(
-            re.search(planned.pattern, tx.searchable_text, re.IGNORECASE) and direction_of(tx, is_card) == OUTFLOW
-            for tx, is_card in candidates
-        )
 
     def bill_agenda(self, statuses: list[CardStatus], until: date, after: date | None = None) -> list[AgendaItem]:
         """Regular cards count in full right away; legacy cards count in the cycle where each bill closes."""
@@ -345,7 +388,7 @@ class PainelBuilder:
     def spending_and_reviews(self, cycle: Cycle) -> tuple[dict[str, Decimal], list[ReviewItem]]:
         spending: dict[str, Decimal] = {}
         reviews: list[ReviewItem] = []
-        planned_items = [*self._planning.incomes, *self._planning.outflows, *self._planning.subscriptions]
+        plan_transactions = self.plan_transactions(cycle)
         anticipated = anticipated_installments(self._transactions)
         for tx in self._transactions:
             account = self._accounts[tx.account_id]
@@ -355,7 +398,7 @@ class PainelBuilder:
                 continue
             if account.is_card and is_card_payment(tx):
                 continue
-            if any(matches_pattern(item, tx, account.is_card) for item in planned_items):
+            if tx.id in plan_transactions:
                 continue
             nickname = self.nickname(account)
             result = self._categorizer.categorize(tx, nickname, account.is_card)

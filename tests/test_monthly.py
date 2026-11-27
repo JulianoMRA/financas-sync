@@ -100,3 +100,20 @@ def test_should_name_planned_income_after_its_plan_item() -> None:
     categories = {line.on: line.category for line in report(date(2026, 12, 31)).incomes}
 
     assert categories[date(2026, 12, 20)] == "plano: Mesada"
+
+
+def test_should_not_name_a_gift_from_a_planned_person_after_a_plan_item() -> None:
+    gift = tx("presente-vo", NUBANK, date(2026, 12, 3), "550.00", "Transferência Recebida|JOSE SILVA COSTA")
+    builder = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        [*DECEMBER, gift],
+        [INTER_CLOSED, INTER_DECEMBER_BILL],
+        parse_planning(BASE_PLANNING),
+        Categorizer(CATEGORIES, [], [*DECEMBER, gift]),
+        date(2026, 12, 31),
+    )
+
+    categories = {line.on: line.category for line in month_report(builder, "2026-12").incomes}
+
+    assert categories[date(2026, 12, 3)] != "plano: Mesada"
+    assert categories[date(2026, 12, 20)] == "plano: Mesada"
