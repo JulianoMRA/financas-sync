@@ -12,6 +12,7 @@ from rich.text import Text
 from financas_sync.bills import CardStatus
 from financas_sync.cashflow import CashFlow
 from financas_sync.domain import month_label
+from financas_sync.health import Health
 from financas_sync.painel import Painel
 from financas_sync.projection import Projection
 from financas_sync.report import format_brl
@@ -317,3 +318,25 @@ def simulation_verdict(simulation: Simulation) -> Text | None:
         money_text(lowest.carry, positive_style="bold red"),
         (f" em {month_label(lowest.label)}", "bold red"),
     )
+
+
+def render_warnings(warnings: tuple[str, ...]) -> Text:
+    return Text("\n".join(f"Atenção: {warning}" for warning in warnings), style="bold yellow")
+
+
+def render_status(health: Health) -> Group:
+    table = Table(title="Conexões com os bancos", title_justify="left")
+    for column in ("Banco", "Status", "Dados de", "Consentimento até"):
+        table.add_column(column)
+    for bank in health.banks:
+        healthy = bank.status == "UPDATED"
+        table.add_row(
+            bank.name,
+            Text(f"{bank.status} / {bank.execution_status}", style="green" if healthy else "red"),
+            bank.data_at.strftime("%d/%m %H:%M") if bank.data_at else "-",
+            bank.consent_expires_at.isoformat() if bank.consent_expires_at else "-",
+        )
+    secret = health.secret_expires_at.isoformat() if health.secret_expires_at else "não informado (PLUGGY_SECRET_EXPIRES_AT no .env)"
+    parts: list[Any] = [table, Text(f"Client Secret do Pluggy vale até: {secret}")]
+    parts.append(render_warnings(health.warnings) if health.warnings else Text("Tudo certo com as conexões.", style="green"))
+    return Group(*parts)

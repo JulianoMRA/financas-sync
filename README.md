@@ -12,6 +12,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 ## Uso
 ```
 .venv/Scripts/financas sync                        # 12 meses na primeira vez; depois, desde o último sync menos 35 dias
+.venv/Scripts/financas status                      # saúde das conexões: status, dados, consentimento, Client Secret
 .venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
 .venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
 .venv/Scripts/financas projecao [--meses 12] [--detalhe]   # mês a mês: entradas, saídas, limites, folga e acumulado
@@ -66,4 +67,6 @@ Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digi
 - Transações via `GET /v2/transactions` (cursor). O `/transactions` antigo retorna 410 pra aplicações novas.
 - `billForecastDate` é o mês do fechamento: quando o cartão vence antes do dia em que fecha (ex.: fecha 24, vence 1), a fatura vence no mês seguinte.
 - Transação pendente pode mudar de id quando é lançada; por isso o sync reescreve a janela inteira de cada conta.
-- A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias. O Meu Pluggy atualiza os dados a cada 24h.
+- A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias (informe a validade em `PLUGGY_SECRET_EXPIRES_AT`). O Meu Pluggy atualiza os dados a cada 24h. O `status` e o topo do painel avisam 30 dias antes de vencer, com conexão quebrada ou com dados de mais de 48h.
+- Chamadas ao Pluggy são repetidas até 3 vezes (espera de 1s e 2s) em 429, 5xx e falha de rede.
+- O banco local tem versão de schema (`schema_version` na tabela `meta`) e migra sozinho ao abrir. Cada transação guarda o JSON bruto do Pluggy (coluna `raw`), pra reprocessar sem resync.

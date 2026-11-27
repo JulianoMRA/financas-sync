@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from rich.console import Console
 
+from financas_sync.domain import BankItem
+from financas_sync.health import check_health
 from financas_sync.planning import Planned
 from financas_sync.render import (
     dump_json,
@@ -13,12 +15,16 @@ from financas_sync.render import (
     render_painel,
     render_projection,
     render_simulation,
+    render_status,
+    render_warnings,
 )
 from financas_sync.simulation import Scenario, simulate
 from tests.test_cashflow import flow
-from tests.test_painel import build
+from tests.test_painel import NUBANK, build
 from tests.test_projection import projection
 from tests.test_simulation import PLANNING, builder_for
+
+HEALTHY_BANK = BankItem("i1", "MeuPluggy", "UPDATED", "SUCCESS", datetime(2026, 11, 27, 8, 0), date(2027, 11, 26))
 
 
 def render_text(renderable: object) -> str:
@@ -94,6 +100,18 @@ def test_should_not_blame_the_scenario_for_a_month_that_was_already_negative() -
 
     assert "Não piora o plano" in text
     assert "já fica negativo em fev/2027" in text
+
+
+def test_should_render_bank_status_and_warnings() -> None:
+    now = datetime(2026, 11, 27, 12, 0)
+    healthy = check_health([HEALTHY_BANK], [NUBANK], lambda account: "Nubank", now, date(2027, 5, 25))
+    broken = check_health([replace(HEALTHY_BANK, status="LOGIN_ERROR")], [NUBANK], lambda account: "Nubank", now, None)
+
+    healthy_text = render_text(render_status(healthy))
+    broken_text = render_text(render_warnings(broken.warnings))
+
+    assert "Nubank" in healthy_text and "2027-11-26" in healthy_text and "Tudo certo" in healthy_text
+    assert "LOGIN_ERROR" in broken_text
 
 
 def test_should_render_cards_and_serialize_painel_to_json() -> None:

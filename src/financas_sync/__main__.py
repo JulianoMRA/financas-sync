@@ -8,9 +8,10 @@ from decimal import Decimal
 from pathlib import Path
 
 from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
-from financas_sync.config import ConfigError, load_config, resolve_config_dir
+from financas_sync.config import ConfigError, load_config, resolve_config_dir, secret_expiry
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
-from financas_sync.domain import Account, Bill, Transaction
+from financas_sync.domain import Account, BankItem, Bill, Transaction
+from financas_sync.health import Health, check_health
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -24,6 +25,8 @@ from financas_sync.render import (
     render_painel,
     render_projection,
     render_simulation,
+    render_status,
+    render_warnings,
 )
 from financas_sync.simulation import Scenario, SimulationError, simulate
 from financas_sync.report import render_report, summarize
@@ -50,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="financas", description="Finanças pessoais a partir do Open Finance (Meu Pluggy)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sync", help="Puxa do Pluggy e grava no banco local")
+    status = commands.add_parser("status", help="Saúde das conexões: status, dados, consentimento e Client Secret")
+    status.add_argument("--json", action="store_true", help="Saída em JSON")
     for name, help_text in (("painel", "Quanto ainda dá pra gastar no mês"), ("faturas", "Faturas dos cartões")):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--json", action="store_true", help="Saída em JSON")
@@ -128,6 +133,7 @@ class Inputs:
     categorizer: Categorizer
     confirmations: list[Confirmation]
     synced_at: datetime | None
+    items: list[BankItem]
 
     def builder(self, today: date, planning: Planning | None = None) -> PainelBuilder:
         return PainelBuilder(
@@ -146,6 +152,7 @@ def load_inputs() -> Inputs:
     try:
         accounts, transactions, bills = store.accounts(), store.transactions(), store.bills()
         synced_at = store.get_meta(BANK_DATA_KEY) or store.get_meta(SYNCED_AT_KEY)
+        items = store.items()
     finally:
         store.close()
     if not accounts:
@@ -161,7 +168,26 @@ def load_inputs() -> Inputs:
         categorizer,
         load_confirmations(REVIEWS_PATH),
         datetime.fromisoformat(synced_at) if synced_at else None,
+        items,
     )
+
+
+def current_health(inputs: Inputs) -> Health:
+    return check_health(
+        inputs.items,
+        inputs.accounts,
+        lambda account: inputs.planning.nickname(account.name, account.number),
+        datetime.now(),
+        secret_expiry(ENV_FILE, os.environ),
+    )
+
+
+def run_status(as_json: bool) -> None:
+    health = current_health(load_inputs())
+    if as_json:
+        print(dump_json(health))
+        return
+    print_rich(render_status(health))
 
 
 def build_painel(today: date) -> tuple[Painel, datetime | None]:
@@ -210,10 +236,14 @@ def run_projection(months: int, as_json: bool, today: date | None, detailed: boo
 
 
 def run_painel(as_json: bool, today: date | None) -> None:
-    painel, synced_at = build_painel(today or date.today())
+    inputs = load_inputs()
+    painel, synced_at = inputs.builder(today or date.today()).build(), inputs.synced_at
+    warnings = current_health(inputs).warnings
     if as_json:
-        print(dump_json({"synced_at": synced_at, "painel": painel}))
+        print(dump_json({"synced_at": synced_at, "alertas": warnings, "painel": painel}))
         return
+    if warnings:
+        print_rich(render_warnings(warnings))
     print_rich(render_painel(painel, synced_at, datetime.now()))
 
 
@@ -275,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "sync":
             run_sync()
+        elif args.command == "status":
+            run_status(args.json)
         elif args.command == "painel":
             run_painel(args.json, args.hoje)
         elif args.command == "faturas":
