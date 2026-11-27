@@ -21,7 +21,6 @@ from financas_sync.planning import INCOME, OUTFLOW, Planned, Planning, Recurring
 ZERO = Decimal("0.00")
 REALIZED_LOOKBACK = timedelta(days=7)
 OVERDUE_GRACE = timedelta(days=10)
-AMOUNT_TOLERANCE = Decimal("0.10")
 
 
 @dataclass(frozen=True)
@@ -150,8 +149,8 @@ def occurrences(item: Recurring, cycle: Cycle) -> list[date]:
     return dates
 
 
-def close_to(value: Decimal, target: Decimal) -> bool:
-    return abs(value - target) <= target * AMOUNT_TOLERANCE
+def close_to(value: Decimal, target: Decimal, tolerance: Decimal) -> bool:
+    return abs(value - target) <= target * tolerance
 
 
 def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, combined: Decimal | None = None) -> bool:
@@ -160,7 +159,7 @@ def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, co
     if direction_of(transaction, is_card) != item.direction:
         return False
     amount = abs(transaction.amount)
-    return close_to(amount, item.amount) or (combined is not None and close_to(amount, combined))
+    return close_to(amount, item.amount, item.tolerance) or (combined is not None and close_to(amount, combined, item.tolerance))
 
 
 def is_realized(

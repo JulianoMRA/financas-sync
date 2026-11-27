@@ -17,6 +17,10 @@ def is_positive_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
 
 
+def is_fraction(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and 0 <= value <= 1
+
+
 def is_day(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 31
 
@@ -87,6 +91,7 @@ RECURRING = Section(
         "de": MONTH,
         "ate": MONTH,
         "cartao": Field(is_text, "texto"),
+        "tolerancia": Field(is_fraction, "número de 0 a 1"),
     }
 )
 LIMIT = Section({"nome": NAME, "valor": AMOUNT, "categorias": Field(is_text_list, "lista de textos")})

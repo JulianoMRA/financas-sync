@@ -363,3 +363,21 @@ def test_should_list_unplanned_income_apart_from_spending_to_review() -> None:
         ("Transferência Recebida", "entrada"),
         ("Pix enviado", "saida"),
     ]
+
+
+def test_should_not_take_a_pix_with_another_amount_as_the_planned_one() -> None:
+    planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 30, "padrao": "JOSE SILVA"}]}
+    gift = [*BASE_TRANSACTIONS, tx("presente", NUBANK, date(2026, 12, 28), "130.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 29), planning, gift)
+
+    assert "Repasse" in [item.name for item in painel.agenda]
+
+
+def test_should_accept_another_amount_within_the_item_tolerance() -> None:
+    planning = {"assinatura": [{"nome": "Claro", "valor": 60, "cartao": "Nubank Gold", "padrao": "CLARO", "tolerancia": 0.1}]}
+    posted = [*BASE_TRANSACTIONS, tx("claro", NUBANK_CARD, date(2026, 12, 3), "64.00", "CLARO P FATURA", bill_month="2027-01")]
+
+    painel = build(date(2026, 12, 10), planning, posted)
+
+    assert "Claro" not in [item.name for item in painel.agenda]

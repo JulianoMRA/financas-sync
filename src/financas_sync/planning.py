@@ -23,6 +23,7 @@ class Recurring:
     start: str | None = None
     end: str | None = None
     card: str | None = None
+    tolerance: Decimal = Decimal("0")
 
     def active_in(self, month: str) -> bool:
         return (self.start is None or self.start <= month) and (self.end is None or month <= self.end)
@@ -153,6 +154,7 @@ def parse_recurring(entry: dict[str, Any], direction: str) -> Recurring:
         start=entry.get("de"),
         end=entry.get("ate"),
         card=str(entry["cartao"]) if "cartao" in entry else None,
+        tolerance=Decimal(str(entry.get("tolerancia", 0))),
     )
 
 

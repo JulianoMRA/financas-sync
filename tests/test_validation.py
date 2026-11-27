@@ -76,3 +76,9 @@ def test_should_name_the_file_when_the_toml_is_broken(tmp_path: Path) -> None:
         load_planning(planning)
     with pytest.raises(ConfigError, match='(?s)categorias.toml.*falta o campo "categoria"'):
         load_category_config(categories)
+
+
+def test_should_reject_a_tolerance_outside_zero_and_one() -> None:
+    message = planning_errors({"saida": [{"nome": "Claro", "valor": 60, "tolerancia": 1.5}]})
+
+    assert '"tolerancia" deve ser número de 0 a 1' in message
