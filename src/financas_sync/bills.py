@@ -1,0 +1,116 @@
+import calendar
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from financas_sync.domain import Account, Bill, Transaction
+
+PAYMENT_CATEGORIES = {"Credit card payment"}
+PAYMENT_OPERATIONS = {"PAGAMENTO_FATURA"}
+ZERO = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class OpenBill:
+    month: str
+    closing_date: date
+    due_date: date
+    amount: Decimal
+
+
+@dataclass(frozen=True)
+class PayableBill:
+    month: str
+    closing_date: date
+    due_date: date
+    amount: Decimal
+    closed: bool
+
+
+@dataclass(frozen=True)
+class CardStatus:
+    account: Account
+    nickname: str
+    legacy: bool
+    last_closed: Bill | None
+    open_bills: tuple[OpenBill, ...] = field(default_factory=tuple)
+
+    @property
+    def total_debt(self) -> Decimal:
+        closed = self.last_closed.remaining if self.last_closed else ZERO
+        return closed + sum((bill.amount for bill in self.open_bills), ZERO)
+
+    def payable(self) -> list[PayableBill]:
+        bills: list[PayableBill] = []
+        closed = self.last_closed
+        if closed and closed.remaining > ZERO:
+            closing = closed.closing_date or closed.due_date
+            bills.append(PayableBill(closing.strftime("%Y-%m"), closing, closed.due_date, closed.remaining, True))
+        bills.extend(
+            PayableBill(bill.month, bill.closing_date, bill.due_date, bill.amount, False)
+            for bill in self.open_bills
+            if bill.amount > ZERO
+        )
+        return bills
+
+
+def is_card_payment(transaction: Transaction) -> bool:
+    if transaction.amount >= 0:
+        return False
+    if transaction.pluggy_category in PAYMENT_CATEGORIES or transaction.operation_type in PAYMENT_OPERATIONS:
+        return True
+    return transaction.description.strip().upper().startswith("PAGAMENTO")
+
+
+def due_date_for(closing_month: str, due_day: int, closing_day: int) -> date:
+    # Pluggy's billForecastDate is the closing month; the bill is due the next month when it is due before it closes.
+    year, month_number = (int(part) for part in closing_month.split("-"))
+    if due_day <= closing_day:
+        year, month_number = (year + 1, 1) if month_number == 12 else (year, month_number + 1)
+    last_day = calendar.monthrange(year, month_number)[1]
+    return date(year, month_number, min(due_day, last_day))
+
+
+def closing_date_for(closing_month: str, closing_day: int) -> date:
+    year, month_number = (int(part) for part in closing_month.split("-"))
+    return date(year, month_number, min(closing_day, calendar.monthrange(year, month_number)[1]))
+
+
+def closing_month_of(bill: Bill) -> str:
+    return (bill.closing_date or bill.due_date).strftime("%Y-%m")
+
+
+def card_status(
+    account: Account,
+    nickname: str,
+    due_day: int,
+    closing_day: int,
+    legacy: bool,
+    bills: list[Bill],
+    transactions: list[Transaction],
+) -> CardStatus:
+    own_bills = sorted((bill for bill in bills if bill.account_id == account.id), key=lambda bill: bill.due_date)
+    last_closed = own_bills[-1] if own_bills else None
+    closed_month = closing_month_of(last_closed) if last_closed else ""
+    charges: dict[str, Decimal] = {}
+    for transaction in transactions:
+        if transaction.account_id != account.id or not transaction.bill_month or is_card_payment(transaction):
+            continue
+        if transaction.bill_month > closed_month:
+            charges[transaction.bill_month] = charges.get(transaction.bill_month, ZERO) + transaction.amount
+    # Payments beyond the closed bill (early payments, anticipated installments) count against the next bills.
+    credit = last_closed.overpaid if last_closed else ZERO
+    open_bills: list[OpenBill] = []
+    for month in sorted(charges):
+        amount = charges[month]
+        applied = min(credit, max(amount, ZERO))
+        credit -= applied
+        open_bills.append(
+            OpenBill(
+                month,
+                closing_date_for(month, closing_day),
+                due_date_for(month, due_day, closing_day),
+                amount - applied,
+            )
+        )
+    return CardStatus(account, nickname, legacy, last_closed, tuple(open_bills))
