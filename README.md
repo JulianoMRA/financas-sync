@@ -22,6 +22,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas simular "Freela" 800 --entrada --data 2027-03-10
 .venv/Scripts/financas revisar <chave> <categoria> --nota "..."
 .venv/Scripts/financas confirmar "<item>" <YYYY-MM> [--cancelar]
+.venv/Scripts/financas regra "<padrao>" <categoria> [--tipo entrada|saida] [--conta X] [--valor N] [--primeiro] [--testar]
 .venv/Scripts/financas painel --json               # mesma coisa, pra outra ferramenta ler
 .venv/Scripts/financas export --de 2026-11-01 --ate 2026-11-30   # relatório bruto antigo (Markdown e JSON)
 ```
@@ -34,6 +35,7 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Pode gastar:** o menor entre o livre no caixa, o que resta dos limites por categoria e o que sobra no fim do mês seguinte depois dos limites dele (gastar agora tira dos dois meses, e o seguinte precisa bancar o próprio dia a dia). Negativo vira "Sem margem: faltam R$ X".
 - **Realizado:** item com padrão só conta como pago quando aparece no extrato, no sentido certo (entrada ou saída). Nada é dado como pago por suposição: item com dia que atrasa mais de 10 dias vira "não identificado" (saída continua contando; entrada deixa de contar no caixa). Gasto planejado sem padrão vira "não identificado" quando a data passa. Item sem dia fica pendente até aparecer. Um Pix só que paga vários itens da mesma pessoa no mesmo dia (mesada + repasse) realiza todos.
 - **A revisar:** sai em duas listas, gastos e entradas não planejadas. Entrada revisada com a categoria de um gasto abate esse gasto (reembolso da parte de alguém). Presente ou entrada extra: `Ignorar`, porque o dinheiro já está no saldo.
+- **Regra nova:** `financas regra` mostra antes quais transações do histórico ela pegaria e quais já batem numa regra anterior (a primeira que bater vence). Sem `--primeiro`, ela vai pro fim do `categorias.toml`; com `--primeiro`, vai antes das outras. Não grava regra que não pega nada.
 - **Reserva:** soma o saldo de todos os investimentos (a caixinha do Nubank aparece como CDB da Nu Financeira) e compara com o que o `[[reserva]]` pediu até o mês atual, mais o aporte do mês.
 - **Confirmar:** `financas confirmar "<item>" <YYYY-MM>` marca um item como feito (`--cancelar` como cancelado). Grava no `revisoes.toml` e tira o item da conta daquele mês.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.

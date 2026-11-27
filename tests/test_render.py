@@ -4,7 +4,8 @@ from decimal import Decimal
 
 from rich.console import Console
 
-from financas_sync.domain import BankItem
+from financas_sync.categorize import Rule, RulePreview
+from financas_sync.domain import BankItem, Transaction
 from financas_sync.health import check_health
 from financas_sync.planning import Planned
 from financas_sync.render import (
@@ -15,6 +16,7 @@ from financas_sync.render import (
     render_painel,
     render_projection,
     render_reserve,
+    render_rule_preview,
     render_simulation,
     render_status,
     render_warnings,
@@ -131,3 +133,14 @@ def test_should_render_the_reserve_against_the_plan() -> None:
     assert "Reserva: R$ 620,50 investidos" in text
     assert "faltam R$ 379,50" in text
     assert "este mês R$ 150,00 de R$ 400,00" in text
+
+
+def test_should_render_a_rule_preview_with_shadowing_warnings() -> None:
+    ana = Transaction("ana", "nu", date(2026, 11, 20), "Transferência Recebida", Decimal("35.00"), counterpart="ANA")
+    preview = RulePreview((ana,), {"IFD |iFood": 2})
+
+    text = render_text(render_rule_preview(Rule("ANA", "Namoro"), preview, lambda tx: "Nubank", saved=False))
+
+    assert "Regra ANA -> Namoro pega 1 transação" in text
+    assert "2 transações já batem na regra anterior IFD |iFood" in text
+    assert "Só teste: nada foi gravado" in text

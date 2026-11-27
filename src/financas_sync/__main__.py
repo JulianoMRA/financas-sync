@@ -7,10 +7,19 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from financas_sync.categorize import Categorizer, Review, append_review, load_category_config, load_reviews
+from financas_sync.categorize import (
+    Categorizer,
+    Review,
+    Rule,
+    append_review,
+    append_rule,
+    load_category_config,
+    load_reviews,
+    preview_rule,
+)
 from financas_sync.config import ConfigError, load_config, resolve_config_dir, secret_expiry
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
-from financas_sync.domain import Account, BankItem, Bill, Investment, Transaction
+from financas_sync.domain import Account, BankItem, Bill, Investment, Transaction, money
 from financas_sync.health import Health, check_health
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
@@ -25,6 +34,7 @@ from financas_sync.render import (
     render_painel,
     render_projection,
     render_reserve,
+    render_rule_preview,
     render_simulation,
     render_status,
     render_warnings,
@@ -34,6 +44,7 @@ from financas_sync.simulation import Scenario, SimulationError, simulate
 from financas_sync.report import render_report, summarize
 from financas_sync.store import Store
 from financas_sync.sync import BANK_DATA_KEY, collect, ingest, sync_window
+from financas_sync.validation import validate_categories
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -85,6 +96,14 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("chave")
     review.add_argument("categoria")
     review.add_argument("--nota", default=None)
+    rule = commands.add_parser("regra", help="Cria uma regra de categoria, mostrando antes o que ela pega")
+    rule.add_argument("padrao", help="Regex na descrição e no nome de quem paga ou recebe")
+    rule.add_argument("categoria")
+    rule.add_argument("--tipo", choices=["entrada", "saida"], default=None)
+    rule.add_argument("--conta", default=None, help="Apelido da conta")
+    rule.add_argument("--valor", type=Decimal, default=None, help="Valor exato")
+    rule.add_argument("--testar", action="store_true", help="Só mostra o que pegaria, sem gravar")
+    rule.add_argument("--primeiro", action="store_true", help="Grava antes das outras regras, pra ela vencer")
     confirm = commands.add_parser("confirmar", help="Marca um item planejado do mês como feito (ou cancelado)")
     confirm.add_argument("item", help="Nome do item, como no planejamento.toml")
     confirm.add_argument("mes", help="Mês do item (YYYY-MM)")
@@ -283,6 +302,33 @@ def run_review(key: str, category: str, note: str | None) -> None:
     print(f"{match.date.isoformat()} {match.description}: {category}" + (f" ({note})" if note else ""))
 
 
+def run_rule(args: argparse.Namespace) -> None:
+    entry: dict[str, object] = {"padrao": args.padrao, "categoria": args.categoria}
+    optional = {"tipo": args.tipo, "conta": args.conta, "valor": float(args.valor) if args.valor is not None else None}
+    entry.update({key: value for key, value in optional.items() if value is not None})
+    validate_categories({"regra": [entry]})
+    new_rule = Rule(args.padrao, args.categoria, money(args.valor) if args.valor is not None else None, args.tipo, args.conta)
+    inputs = load_inputs()
+    accounts = {account.id: account for account in inputs.accounts}
+
+    def nickname(transaction: Transaction) -> str:
+        account = accounts[transaction.account_id]
+        return inputs.planning.nickname(account.name, account.number)
+
+    recent_first = sorted(inputs.transactions, key=lambda transaction: transaction.date, reverse=True)
+    config = load_category_config(require_file(CATEGORIES_PATH))
+    def is_card(transaction: Transaction) -> bool:
+        return accounts[transaction.account_id].is_card
+
+    preview = preview_rule(config, new_rule, recent_first, nickname, is_card, first=args.primeiro)
+    save = not args.testar and bool(preview.matches)
+    if save:
+        append_rule(CATEGORIES_PATH, new_rule, first=args.primeiro)
+    print_rich(render_rule_preview(new_rule, preview, nickname, saved=save))
+    if not args.testar and not preview.matches:
+        raise UsageError("A regra não pega nada no histórico, então não gravei. Confira o padrão com --testar.")
+
+
 def run_confirm(item: str, month: str, cancel: bool) -> None:
     try:
         date.fromisoformat(f"{month}-01")
@@ -331,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
             run_simulation(args)
         elif args.command == "projecao":
             run_projection(args.meses, args.json, args.hoje, args.detalhe)
+        elif args.command == "regra":
+            run_rule(args)
         elif args.command == "confirmar":
             run_confirm(args.item, args.mes, args.cancelar)
         else:

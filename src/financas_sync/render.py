@@ -1,5 +1,6 @@
 import dataclasses
 import json
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -11,7 +12,8 @@ from rich.text import Text
 
 from financas_sync.bills import CardStatus
 from financas_sync.cashflow import CashFlow
-from financas_sync.domain import month_label
+from financas_sync.categorize import Rule, RulePreview
+from financas_sync.domain import Transaction, month_label
 from financas_sync.health import Health
 from financas_sync.painel import Painel, ReviewItem
 from financas_sync.planning import INCOME
@@ -369,3 +371,20 @@ def render_reserve(status: ReserveStatus) -> Text:
         applied = format_brl(float(status.applied_this_month))
         parts.append((f" · este mês {applied} de {format_brl(float(status.planned_this_month))}", ""))
     return Text.assemble(*parts)
+
+
+def render_rule_preview(rule: Rule, preview: RulePreview, nickname: Callable[[Transaction], str], saved: bool) -> Group:
+    count = len(preview.matches)
+    noun = "transação" if count == 1 else "transações"
+    title = f"Regra {rule.pattern} -> {rule.category} pega {count} {noun} do histórico"
+    table = Table(title=title, title_justify="left")
+    for column, justify in (("Data", "left"), ("Conta", "left"), ("Descrição", "left"), ("Valor", "right")):
+        table.add_column(column, justify=justify)
+    for transaction in preview.matches[:15]:
+        table.add_row(short_date(transaction.date), nickname(transaction), transaction.searchable_text.strip(), amount_cell(transaction.amount))
+    parts: list[Any] = [table]
+    for pattern, shadowed in preview.shadowed.items():
+        noun = "transação já bate" if shadowed == 1 else "transações já batem"
+        parts.append(Text(f"{shadowed} {noun} na regra anterior {pattern}, que vence (a primeira que bater vale).", style="yellow"))
+    parts.append(Text("Gravada no categorias.toml." if saved else "Só teste: nada foi gravado.", style="green" if saved else "dim"))
+    return Group(*parts)
