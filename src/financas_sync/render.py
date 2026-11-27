@@ -88,11 +88,12 @@ def render_math(painel: Painel) -> Table:
         f"Fim do próximo ciclo ({month_label(upcoming.label)}), sem gasto novo",
         money_text(upcoming.starting_free),
     )
-    if upcoming.starting_free < painel.cash_free:
-        table.add_row(
-            Text("Pode gastar = o menor entre o livre no caixa e o fim do próximo ciclo", style="yellow"),
-            money_text(painel.can_spend),
-        )
+    if upcoming.budget > 0:
+        table.add_row(f"- Limites do próximo ciclo ({month_label(upcoming.label)})", money_text(-upcoming.budget))
+    table.add_row(
+        Text("Pode gastar = o menor entre o livre no caixa, os limites e o que sobra no próximo ciclo", style="yellow"),
+        money_text(painel.can_spend),
+    )
     return table
 
 

@@ -95,18 +95,18 @@ def test_should_compute_cash_free_from_balance_pending_items_and_card_debt() -> 
 
     assert painel.balance == Decimal("1000.00")
     assert painel.pending_income == Decimal("550.00")
-    assert painel.pending_outflows == Decimal("0.00")
+    assert painel.pending_outflows == Decimal("26.90")  # YouTube on the Inter card, not posted yet
     # Nubank card in full (166.90) + Inter bill that closes on 2026-12-24, inside this cycle (300)
     assert painel.card_debt == Decimal("466.90")
-    assert painel.cash_free == Decimal("1083.10")
+    assert painel.cash_free == Decimal("1056.20")
 
 
 def test_should_charge_legacy_card_bill_in_the_cycle_it_closes_not_where_it_is_due() -> None:
     painel = build(date(2026, 12, 10))
 
-    # next cycle: +1300 bolsa, +550 mesada, -150 gasolina, -66.90 iCloud, -200 reserva (Inter already counted)
+    # next cycle: +1300 bolsa, +550 mesada, -150 gasolina, -66.90 iCloud, -26.90 YouTube, -200 reserva
     assert painel.next_cycle.label == "2027-01"
-    assert painel.next_cycle.starting_free == Decimal("1083.10") + Decimal("1433.10")
+    assert painel.next_cycle.starting_free == Decimal("1056.20") + Decimal("1406.20")
     assert ("Inter Gold (fatura dez/2026)", date(2027, 1, 1)) in [(item.name, item.on) for item in painel.agenda]
 
 
@@ -150,7 +150,7 @@ def test_should_cap_what_can_be_spent_by_remaining_limits() -> None:
 def test_should_protect_a_negative_next_cycle() -> None:
     painel = build(date(2026, 12, 10), {"planejado": [{"nome": "Viagem", "valor": 3000, "data": "2027-01-05"}]})
 
-    assert painel.next_cycle.starting_free == Decimal("2516.20") - Decimal("3000.00")
+    assert painel.next_cycle.starting_free == Decimal("2462.40") - Decimal("3000.00")
     # next_cycle.starting_free already includes today's cash, so it is the cap itself
     assert painel.can_spend == painel.next_cycle.starting_free
 
@@ -171,3 +171,47 @@ def test_should_drop_pattern_items_overdue_for_more_than_the_grace_period() -> N
 
     assert "Repasse" in [item.name for item in late.agenda]
     assert "Repasse" not in [item.name for item in forgotten.agenda]
+
+
+def test_should_not_take_an_incoming_pix_as_payment_of_an_outflow() -> None:
+    planning = {"saida": [{"nome": "Ar", "valor": 100, "dia": 25, "padrao": "MARTA SILVA"}]}
+    received = [*BASE_TRANSACTIONS, tx("mae", NUBANK, date(2026, 12, 25), "100.00", "Transferência Recebida|Marta Silva Costa")]
+
+    painel = build(date(2026, 12, 26), planning, received)
+
+    assert "Ar" in [item.name for item in painel.agenda]
+
+
+def test_should_only_count_items_without_day_as_paid_inside_the_cycle() -> None:
+    planning = {"assinatura": [{"nome": "Claro", "valor": 60, "cartao": "Nubank Gold", "padrao": "CLARO"}]}
+    previous = [*BASE_TRANSACTIONS, tx("claro-nov", NUBANK_CARD, date(2026, 11, 25), "60.00", "CLARO P FATURA", bill_month="2026-11")]
+
+    painel = build(date(2026, 12, 10), planning, previous)
+
+    assert "Claro" in [item.name for item in painel.agenda]
+
+
+def test_should_keep_next_cycle_budget_out_of_what_can_be_spent_now() -> None:
+    painel = build(
+        date(2026, 12, 10),
+        {
+            "orcamento": [{"de": "2027-01", "limites": [{"nome": "Alimentação", "valor": 1000}]}],
+            "planejado": [{"nome": "Viagem", "valor": 2000, "data": "2027-01-05"}],
+        },
+    )
+
+    assert painel.next_cycle.starting_free == Decimal("462.40")
+    assert painel.next_cycle.budget == Decimal("1000.00")
+    assert painel.can_spend == Decimal("-537.60")
+
+
+def test_should_count_legacy_card_subscription_until_it_posts_on_the_card() -> None:
+    pending = build(date(2026, 12, 10))
+    posted = build(
+        date(2026, 12, 14),
+        transactions=[*BASE_TRANSACTIONS, tx("yt", INTER_CARD, date(2026, 12, 13), "26.90", "GOOGLE YOUTUBEPREMIUM", bill_month="2026-12")],
+    )
+
+    assert "YouTube" in [item.name for item in pending.agenda]
+    assert "YouTube" not in [item.name for item in posted.agenda]
+    assert posted.card_debt == pending.card_debt + Decimal("26.90")

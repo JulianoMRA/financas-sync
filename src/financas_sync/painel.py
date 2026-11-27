@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from financas_sync.bills import CardStatus, card_status, is_card_payment
-from financas_sync.categorize import Categorizer, spend_amount
+from financas_sync.categorize import Categorizer, direction_of, spend_amount
 from financas_sync.domain import Account, Bill, Transaction, month_label
 from financas_sync.planning import INCOME, Planning, Recurring
 
@@ -62,6 +62,7 @@ class NextCycle:
     start: date
     end: date
     starting_free: Decimal
+    budget: Decimal = ZERO
 
 
 @dataclass(frozen=True)
@@ -131,19 +132,29 @@ def occurrences(item: Recurring, cycle: Cycle) -> list[date]:
     return dates
 
 
-def matches_pattern(item: Recurring, transaction: Transaction) -> bool:
+def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool) -> bool:
     if not item.pattern or re.search(item.pattern, transaction.searchable_text, re.IGNORECASE) is None:
+        return False
+    if direction_of(transaction, is_card) != item.direction:
         return False
     return abs(abs(transaction.amount) - item.amount) <= item.amount * AMOUNT_TOLERANCE
 
 
-def is_realized(item: Recurring, on: date, transactions: list[Transaction], today: date) -> bool:
+def is_realized(
+    item: Recurring,
+    on: date,
+    candidates: list[tuple[Transaction, bool]],
+    today: date,
+    cycle_start: date,
+) -> bool:
     if not item.pattern:
         return on < today
-    # Past the grace period, a missing item most likely arrived in another form (lumped with something else).
-    if on < today - OVERDUE_GRACE:
+    # Past the grace period, a dated item that is still missing most likely arrived lumped with something else.
+    # Items without a day have no due date to be late from, so they stay pending until they show up.
+    if item.day is not None and on < today - OVERDUE_GRACE:
         return True
-    return any(matches_pattern(item, tx) and tx.date >= on - REALIZED_LOOKBACK for tx in transactions)
+    earliest = on - REALIZED_LOOKBACK if item.day is not None else cycle_start
+    return any(tx.date >= earliest and matches_pattern(item, tx, is_card) for tx, is_card in candidates)
 
 
 def signed(item: Recurring) -> Decimal:
@@ -174,9 +185,6 @@ class PainelBuilder:
         card = self._planning.card(account.number)
         return bool(account.is_card and card and card.legacy)
 
-    def legacy_card_names(self) -> set[str]:
-        return {name for card in self._planning.cards if card.legacy for name in (card.number, card.nickname.lower())}
-
     def cycle_start_dates(self) -> list[date]:
         starters = [income for income in self._planning.incomes if income.starts_cycle and income.pattern]
         return [
@@ -184,7 +192,7 @@ class PainelBuilder:
             for tx in self._transactions
             if not self._accounts[tx.account_id].is_card
             and tx.amount > 0
-            and any(matches_pattern(income, tx) for income in starters)
+            and any(matches_pattern(income, tx, is_card=False) for income in starters)
         ]
 
     def card_statuses(self) -> list[CardStatus]:
@@ -209,12 +217,15 @@ class PainelBuilder:
         return statuses
 
     def recurring_items(self) -> list[Recurring]:
-        legacy = self.legacy_card_names()
-        subscriptions = [sub for sub in self._planning.subscriptions if not sub.card or sub.card.lower() not in legacy]
-        return [*self._planning.incomes, *self._planning.outflows, *subscriptions]
+        # A subscription stays pending until it posts; once posted it is already inside the card bill.
+        return [*self._planning.incomes, *self._planning.outflows, *self._planning.subscriptions]
 
     def pending_agenda(self, cycle: Cycle, include_cycle_starter: bool) -> list[AgendaItem]:
-        in_cycle = [tx for tx in self._transactions if cycle.start - REALIZED_LOOKBACK <= tx.date <= cycle.end]
+        in_cycle = [
+            (tx, self._accounts[tx.account_id].is_card)
+            for tx in self._transactions
+            if cycle.start - REALIZED_LOOKBACK <= tx.date <= cycle.end
+        ]
         agenda: list[AgendaItem] = []
         for item in self.recurring_items():
             if item.starts_cycle:
@@ -222,7 +233,7 @@ class PainelBuilder:
                     agenda.append(AgendaItem(cycle.start, item.name, signed(item), item.direction))
                 continue
             for on in occurrences(item, cycle):
-                if not is_realized(item, on, in_cycle, self._today):
+                if not is_realized(item, on, in_cycle, self._today, cycle.start):
                     agenda.append(AgendaItem(on, item.name, signed(item), item.direction))
         for planned in self._planning.planned:
             if max(cycle.start, self._today) <= planned.on <= cycle.end:
@@ -265,7 +276,7 @@ class PainelBuilder:
                 continue
             if account.is_card and is_card_payment(tx):
                 continue
-            if any(matches_pattern(item, tx) for item in planned_items):
+            if any(matches_pattern(item, tx, account.is_card) for item in planned_items):
                 continue
             nickname = self.nickname(account)
             result = self._categorizer.categorize(tx, nickname, account.is_card)
@@ -311,9 +322,12 @@ class PainelBuilder:
             - self._planning.reserve_for(upcoming.label)
         )
 
+        next_budget_plan = self._planning.budget_for(upcoming.label)
+        next_budget = sum((group.amount for group in next_budget_plan.limits), ZERO) if next_budget_plan else ZERO
+
         can_spend = cash_free if limits_free is None else min(cash_free, limits_free)
-        # Spending now lowers both this cycle and the next one, so the next cycle's end is also a cap.
-        can_spend = min(can_spend, next_free)
+        # Spending now also lowers the next cycle, which must still fund its own category limits.
+        can_spend = min(can_spend, next_free - next_budget)
         per_day = (max(can_spend, ZERO) / cycle.days_left(self._today)).quantize(Decimal("0.01"))
 
         return Painel(
@@ -326,7 +340,7 @@ class PainelBuilder:
             pending_reserve=pending_reserve,
             cash_free=cash_free,
             limits_free=limits_free,
-            next_cycle=NextCycle(upcoming.label, upcoming.start, upcoming.end, next_free),
+            next_cycle=NextCycle(upcoming.label, upcoming.start, upcoming.end, next_free, next_budget),
             can_spend=can_spend,
             per_day=per_day,
             agenda=tuple(sorted([*agenda, *bill_items], key=lambda item: item.on)),
