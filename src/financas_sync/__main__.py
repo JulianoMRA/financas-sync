@@ -24,14 +24,16 @@ from financas_sync.health import Health, check_health
 from financas_sync.markdown import MarkdownError, replace_generated_block
 from financas_sync.monthly import month_markdown, month_report, month_title
 from financas_sync.plan_markdown import plan_markdown
-from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
+from financas_sync.painel import PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
 from financas_sync.cashflow import cash_flow
+from financas_sync.forecast import bill_forecasts
 from financas_sync.projection import project
 from financas_sync.render import (
     dump_json,
     print_rich,
+    render_bill_forecasts,
     render_cards,
     render_cash_flow,
     render_painel,
@@ -225,14 +227,13 @@ def run_status(as_json: bool) -> None:
     print_rich(render_status(health))
 
 
-def build_painel(today: date) -> tuple[Painel, datetime | None]:
-    inputs = load_inputs()
-    return inputs.builder(today).build(), inputs.synced_at
+def default_until(today: date) -> date:
+    return next_month_cycle(month_cycle(today)).end
 
 
 def run_cash_flow(until: date | None, as_json: bool, today: date | None) -> None:
     start = today or date.today()
-    result = cash_flow(load_inputs().builder(start), until or next_month_cycle(month_cycle(start)).end)
+    result = cash_flow(load_inputs().builder(start), until or default_until(start))
     if as_json:
         print(dump_json(result))
         return
@@ -276,12 +277,13 @@ def run_painel(as_json: bool, today: date | None) -> None:
     painel, synced_at = builder.build(), inputs.synced_at
     warnings = current_health(inputs).warnings
     reserve = current_reserve(inputs, builder)
+    forecasts = bill_forecasts(builder, default_until(builder.today))
     if as_json:
-        print(dump_json({"synced_at": synced_at, "alertas": warnings, "reserva": reserve, "painel": painel}))
+        print(dump_json({"synced_at": synced_at, "alertas": warnings, "reserva": reserve, "painel": painel, "faturas": forecasts}))
         return
     if warnings:
         print_rich(render_warnings(warnings))
-    print_rich(render_painel(painel, synced_at, datetime.now()))
+    print_rich(render_painel(painel, synced_at, datetime.now(), forecasts))
     print_rich(render_reserve(reserve))
 
 
@@ -291,11 +293,14 @@ def current_reserve(inputs: Inputs, builder: PainelBuilder) -> ReserveStatus:
 
 
 def run_faturas(as_json: bool, today: date | None) -> None:
-    painel, _ = build_painel(today or date.today())
+    builder = load_inputs().builder(today or date.today())
+    cards = builder.card_statuses()
+    forecasts = bill_forecasts(builder, default_until(builder.today))
     if as_json:
-        print(dump_json(list(painel.cards)))
+        print(dump_json({"cartoes": cards, "previsao": forecasts}))
         return
-    print_rich(render_cards(list(painel.cards)))
+    print_rich(render_cards(cards))
+    print_rich(render_bill_forecasts(forecasts))
 
 
 def run_review(key: str, category: str, note: str | None) -> None:

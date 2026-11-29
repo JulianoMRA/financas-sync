@@ -1,6 +1,6 @@
 import dataclasses
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -14,8 +14,9 @@ from financas_sync.bills import CardStatus
 from financas_sync.cashflow import CashFlow
 from financas_sync.categorize import Rule, RulePreview
 from financas_sync.domain import Transaction, month_label
+from financas_sync.forecast import CONFIRMED, EXPECTED, BillForecast
 from financas_sync.health import Health
-from financas_sync.painel import Painel, ReviewItem
+from financas_sync.painel import AgendaItem, Painel, ReviewItem
 from financas_sync.planning import INCOME
 from financas_sync.projection import Projection
 from financas_sync.report import format_brl
@@ -49,7 +50,9 @@ def freshness(synced_at: datetime | None, now: datetime) -> Text:
     return Text(label + (" (desatualizado)" if hours > STALE_HOURS else ""), style="yellow" if hours > STALE_HOURS else "dim")
 
 
-def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> Group:
+def render_painel(
+    painel: Painel, synced_at: datetime | None, now: datetime, forecasts: Sequence[BillForecast] = ()
+) -> Group:
     cycle = painel.cycle
     title = (
         f"{month_label(cycle.label)} · {short_date(cycle.start)} a {short_date(cycle.end)}"
@@ -71,6 +74,8 @@ def render_painel(painel: Painel, synced_at: datetime | None, now: datetime) -> 
     parts.append(render_math(painel))
     if painel.agenda:
         parts.append(render_agenda(painel))
+    if forecasts:
+        parts.append(render_bill_forecasts(forecasts))
     parts.append(render_categories(painel))
     if painel.reviews:
         parts.append(render_reviews(painel))
@@ -105,14 +110,20 @@ def render_math(painel: Painel) -> Table:
     return table
 
 
+def agenda_situation(item: AgendaItem) -> str:
+    return CONFIRMED if item.kind == "fatura" else EXPECTED
+
+
 def render_agenda(painel: Painel) -> Table:
     table = Table(title="O que ainda vai acontecer", title_justify="left")
     table.add_column("Data")
     table.add_column("Item")
+    table.add_column("Situação")
     table.add_column("Valor", justify="right")
     for item in painel.agenda:
-        name = Text(f"{item.name} (não identificado)", style="yellow") if item.late else Text(item.name)
-        table.add_row(short_date(item.on), name, money_text(item.amount))
+        label = f"{item.name}, no {item.card}" if item.card else item.name
+        name = Text(f"{label} (não identificado)", style="yellow") if item.late else Text(label)
+        table.add_row(short_date(item.on), name, agenda_situation(item), money_text(item.amount))
     if any(item.late for item in painel.agenda):
         table.caption = 'Não identificado: passou da data e não apareceu no extrato. Entrada atrasada não conta no caixa. Resolva com `financas confirmar "<item>" <YYYY-MM>` (ou --cancelar).'
     return table
@@ -199,6 +210,28 @@ def render_cards(cards: list[CardStatus]) -> Table:
     return table
 
 
+def render_bill_forecasts(forecasts: Sequence[BillForecast]) -> Table:
+    table = Table(
+        title="Faturas: confirmado e esperado (R$)",
+        title_justify="left",
+        caption="Confirmado: já lançado no cartão. Esperado: itens do plano que caem na fatura e ainda não apareceram no extrato.",
+    )
+    for column, justify in (("Fatura", "left"), ("Vence", "left"), ("Confirmado", "right"), ("Esperado", "right"), ("Total", "right")):
+        table.add_column(column, justify=justify)
+    for forecast in forecasts:
+        table.add_row(
+            forecast.label,
+            short_date(forecast.due_date),
+            amount_cell(forecast.confirmed),
+            amount_cell(forecast.expected_total),
+            amount_cell(forecast.total),
+            style="bold",
+        )
+        for charge in forecast.expected:
+            table.add_row(f"  + {charge.name} ({short_date(charge.on)})", "", "", amount_cell(charge.amount), "", style="dim")
+    return table
+
+
 def print_rich(renderable: Any) -> None:
     Console().print(renderable)
 
@@ -206,7 +239,7 @@ def print_rich(renderable: Any) -> None:
 def to_jsonable(value: Any) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         result = {field.name: to_jsonable(getattr(value, field.name)) for field in dataclasses.fields(value)}
-        for name in ("remaining", "total_debt", "free", "slack", "lowest", "gap"):
+        for name in ("remaining", "total_debt", "free", "slack", "lowest", "gap", "label", "expected_total", "total", "situation"):
             if hasattr(value, name) and name not in result:
                 result[name] = to_jsonable(getattr(value, name))
         return result
@@ -265,18 +298,34 @@ def render_projection(projection: Projection, detailed: bool = False) -> Group:
     return Group(*parts)
 
 
+def bill_parts(forecast: BillForecast) -> list[tuple[str, str, Decimal]]:
+    parts: list[tuple[str, str, Decimal]] = []
+    if forecast.confirmed != 0:
+        parts.append(("  já lançado no cartão", CONFIRMED, forecast.confirmed))
+    parts.extend((f"  + {charge.name} ({short_date(charge.on)})", EXPECTED, charge.amount) for charge in forecast.expected)
+    return parts
+
+
 def render_cash_flow(flow: CashFlow) -> Group:
     table = Table(
         title=f"Saldo dia a dia até {short_date(flow.until)}/{flow.until.year} (R$)",
         title_justify="left",
-        caption="Cartão sai no vencimento da fatura. Conta só o previsto, sem o dia a dia coberto pelos limites.",
+        caption=(
+            "Cartão sai no vencimento da fatura, numa linha só. Confirmado: já está no banco. Esperado: vem do plano. "
+            "Conta só o previsto, sem o dia a dia coberto pelos limites."
+        ),
     )
-    for column, justify in (("Data", "left"), ("Item", "left"), ("Valor", "right"), ("Saldo", "right")):
+    for column, justify in (("Data", "left"), ("Item", "left"), ("Situação", "left"), ("Valor", "right"), ("Saldo", "right")):
         table.add_column(column, justify=justify)
     lowest = flow.lowest
     for event in flow.events:
         style = "bold" if event is lowest else ""
-        table.add_row(short_date(event.on), event.name, amount_cell(event.amount), amount_cell(event.balance), style=style)
+        table.add_row(
+            short_date(event.on), event.name, event.situation, amount_cell(event.amount), amount_cell(event.balance), style=style
+        )
+        if event.bill is not None and event.bill.expected:
+            for label, situation, amount in bill_parts(event.bill):
+                table.add_row("", label, situation, amount_cell(-amount), "", style="dim")
     parts: list[Any] = [table]
     if lowest is not None:
         parts.append(

@@ -136,6 +136,15 @@ def next_month_cycle(cycle: Cycle) -> Cycle:
     return month_cycle(cycle.end + timedelta(days=1))
 
 
+def cycles_until(today: date, until: date) -> list[Cycle]:
+    cycles: list[Cycle] = []
+    cycle = month_cycle(today)
+    while cycle.start <= until:
+        cycles.append(cycle)
+        cycle = next_month_cycle(cycle)
+    return cycles
+
+
 def occurrences(item: Recurring, cycle: Cycle) -> list[date]:
     if item.day is None:
         return [cycle.start] if item.active_in(cycle.label) else []

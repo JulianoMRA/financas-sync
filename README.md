@@ -14,7 +14,7 @@ Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões,
 .venv/Scripts/financas sync                        # 12 meses na primeira vez; depois, desde o último sync menos 35 dias
 .venv/Scripts/financas status                      # saúde das conexões: status, dados, consentimento, Client Secret
 .venv/Scripts/financas painel                      # quanto dá pra gastar até o fim do mês
-.venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão
+.venv/Scripts/financas faturas                     # fatura fechada e próximas, por cartão, com o confirmado e o esperado de cada uma
 .venv/Scripts/financas projecao [--meses 12] [--detalhe]   # mês a mês: entradas, saídas, limites, folga e acumulado
 .venv/Scripts/financas fluxo [--ate 2027-01-31]           # saldo dia a dia, com o dia mais apertado
 .venv/Scripts/financas simular "PS5" 3800 --parcelas 10 --data 2027-01-20   # e se? (não grava nada)
@@ -40,6 +40,7 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Regra nova:** `financas regra` mostra antes quais transações do histórico ela pegaria e quais já batem numa regra anterior (a primeira que bater vence). Sem `--primeiro`, ela vai pro fim do `categorias.toml`; com `--primeiro`, vai antes das outras. Não grava regra que não pega nada.
 - **Reserva:** soma o saldo de todos os investimentos (a caixinha do Nubank aparece como CDB da Nu Financeira) e compara com o que o `[[reserva]]` pediu até o mês atual, mais o aporte do mês.
 - **Confirmar:** `financas confirmar "<item>" <YYYY-MM>` marca um item como feito (`--cancelar` como cancelado). Grava no `revisoes.toml` e tira o item da conta daquele mês.
+- **Faturas: confirmado e esperado:** o `painel` e o `faturas` mostram, pra cada fatura que vence até o fim do mês seguinte, o que já está lançado, o que o plano ainda espera nela e o total. O `faturas --json` sai como `{"cartoes": [...], "previsao": [...]}`, e o `painel --json` ganha a chave `faturas`.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
 - **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
 - **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
@@ -52,7 +53,8 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 
 ## Como o fluxo calcula
 - Parte do saldo em conta de hoje e aplica, na data em que o dinheiro sai ou entra, tudo que está previsto: entradas, saídas, assinaturas, gastos planejados, reserva e faturas.
-- Cartão sai no **vencimento** da fatura: as faturas vêm do Pluggy, e as assinaturas e os gastos planejados com `cartao` caem no vencimento da fatura em que entram.
+- Cartão sai no **vencimento** da fatura, numa linha só: o que já está lançado vem do Pluggy, e as assinaturas e os gastos planejados com `cartao` entram na fatura em que caem. Embaixo da linha, a fatura se abre em "já lançado no cartão" e em cada item esperado do plano.
+- **Situação:** `confirmado` é o que já está no banco (saldo em conta, fatura lançada); `esperado` é o que vem do plano e ainda não aconteceu; `confirmado + esperado` é a fatura que tem as duas partes.
 - No mesmo dia, as saídas vão antes das entradas, pra nunca esconder o ponto mais apertado.
 - Não entra o dia a dia coberto pelos limites. Reserva: no `dia` do `[[reserva]]` (padrão: último dia do mês).
 
