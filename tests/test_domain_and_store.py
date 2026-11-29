@@ -38,6 +38,36 @@ def test_should_normalize_card_transaction_with_installment_and_bill_month() -> 
     assert (transaction.installment_number, transaction.total_installments) == (3, 4)
 
 
+def test_should_take_amount_in_reais_when_purchase_is_in_foreign_currency() -> None:
+    raw = {
+        "id": "tx-usd",
+        "accountId": "card-1",
+        "date": "2026-11-27T13:50:24.001Z",
+        "description": "Anthropic* Claude Sub",
+        "amount": 81.14,
+        "amountInAccountCurrency": 487,
+        "currencyCode": "USD",
+        "type": "DEBIT",
+    }
+
+    assert transaction_from_json(raw).amount == Decimal("487.00")
+
+
+def test_should_keep_amount_when_transaction_is_already_in_reais() -> None:
+    raw = {
+        "id": "tx-brl",
+        "accountId": "card-1",
+        "date": "2026-11-28T08:31:13.067Z",
+        "description": "IOF de compra internacional",
+        "amount": 17.04,
+        "amountInAccountCurrency": None,
+        "currencyCode": "BRL",
+        "type": "DEBIT",
+    }
+
+    assert transaction_from_json(raw).amount == Decimal("17.04")
+
+
 def test_should_take_receiver_name_as_counterpart_of_outgoing_pix() -> None:
     raw = {
         "id": "tx-2",

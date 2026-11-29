@@ -106,6 +106,12 @@ def account_from_json(raw: JsonObject) -> Account:
     )
 
 
+def amount_in_account_currency(raw: JsonObject) -> float | int | None:
+    # Pluggy sends "amount" in the purchase currency; for foreign purchases the value in reais comes separately.
+    converted = raw.get("amountInAccountCurrency")
+    return raw.get("amount") if converted is None else converted
+
+
 def transaction_from_json(raw: JsonObject) -> Transaction:
     card = raw.get("creditCardMetadata") or {}
     return Transaction(
@@ -113,7 +119,7 @@ def transaction_from_json(raw: JsonObject) -> Transaction:
         account_id=raw["accountId"],
         date=local_date(raw["date"]),
         description=raw.get("description") or "",
-        amount=money(raw.get("amount")),
+        amount=money(amount_in_account_currency(raw)),
         pluggy_category=raw.get("category"),
         operation_type=raw.get("operationType"),
         bill_month=card.get("billForecastDate"),
