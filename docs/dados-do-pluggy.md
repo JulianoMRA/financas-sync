@@ -26,6 +26,9 @@ Notas de uso real com três bancos (um banco tradicional, Inter e Nubank) conect
 - **Inter:** costuma trazer as parcelas futuras (datadas com a data da compra e marcadas pra fatura em que vão cair), mas não sempre. Já vimos uma compra em 12x em que só a 1/12 apareceu.
 - Antecipação no Nubank: as parcelas antecipadas entram uma a uma na fatura atual, com os descontos de antecipação como créditos separados.
 - Estorno de compra parcelada também vem parcelado: cada parcela estornada anula a parcela correspondente.
+- A "data da compra" (`creditCardMetadata.purchaseDate`) de uma parcela já lançada costuma ser a data do lançamento dela, não a da compra original. Não serve pra agrupar as parcelas de uma compra: o que funciona é a descrição sem o "k/N", o total de parcelas e a fatura mais recente em que a compra aparece.
+- A mesma compra pode vir com descrições diferentes de uma parcela pra outra (por exemplo, `Parcelamento de Compra` e `Parcelamento de Compra "Nome da loja"`).
+- Por isso a ferramenta deduz as parcelas que faltam (módulo `installments`) em vez de confiar que o banco mandou todas.
 
 ## Categorias e contraparte
 - O Pluggy categoriza em inglês ("Eating out", "Shopping", "Transfers"...). Algumas categorias são genéricas demais pra decidir sozinho ("Transfers", "Donations", "Digital services") e vão pra revisão.

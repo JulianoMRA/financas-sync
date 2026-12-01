@@ -52,6 +52,7 @@ flowchart TB
 | `categorize` | Categoria de cada transação: revisão manual, depois regras do `categorias.toml`, depois o mapa das categorias do Pluggy. Também grava revisões e regras novas e mostra a prévia de uma regra |
 | `confirmations` | Itens do plano marcados como feitos ou cancelados num mês |
 | `bills` | Faturas: fechamento, vencimento, pagamentos já feitos, parcelas e antecipações |
+| `installments` | Deduz as parcelas futuras que o banco não mandou e as põe no plano como gastos no cartão, com aviso no `status` |
 | `forecast` | Cada fatura separada em confirmado (já lançado) e esperado (itens do plano que ainda vão cair nela) |
 | `painel` | O núcleo: ciclo do mês, casamento do plano com o extrato, agenda do que falta, limites, lista "a revisar" e "pode gastar" |
 | `projection` | Mês a mês: entradas, saídas, limites, folga e acumulado |
