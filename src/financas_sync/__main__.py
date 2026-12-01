@@ -25,6 +25,7 @@ from financas_sync.installments import inference_warning, inferred_installments,
 from financas_sync.markdown import MarkdownError, replace_generated_block
 from financas_sync.monthly import month_markdown, month_report, month_title
 from financas_sync.plan_markdown import plan_markdown
+from financas_sync.reconciliation import bill_warnings, check_last_closed_bills, with_bill_months
 from financas_sync.painel import PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import Planning, load_planning
 from financas_sync.pluggy_client import PluggyClient, PluggyError
@@ -195,6 +196,7 @@ def load_inputs() -> Inputs:
         store.close()
     if not accounts:
         raise UsageError("Banco local vazio: rode `financas sync` primeiro.")
+    transactions = with_bill_months(transactions, bills)
     categorizer = Categorizer(
         load_category_config(require_file(CATEGORIES_PATH)), load_reviews(REVIEWS_PATH), transactions
     )
@@ -221,7 +223,11 @@ def current_health(inputs: Inputs) -> Health:
     )
     inferred = inferred_installments(inputs.planning, inputs.accounts, inputs.transactions, inputs.bills, date.today())
     warning = inference_warning(inferred)
-    return replace(health, warnings=(*health.warnings, warning)) if warning else health
+    checks = check_last_closed_bills(
+        inputs.accounts, inputs.bills, inputs.transactions, lambda account: inputs.planning.nickname(account.name, account.number)
+    )
+    extra = [*bill_warnings(checks), *([warning] if warning else [])]
+    return replace(health, warnings=(*health.warnings, *extra)) if extra else health
 
 
 def run_status(as_json: bool) -> None:

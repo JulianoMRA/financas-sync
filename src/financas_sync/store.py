@@ -39,11 +39,15 @@ MIGRATIONS = (
         balance TEXT, status TEXT, due_date TEXT
     );
     """,
+    """
+    ALTER TABLE transactions ADD COLUMN bill_id TEXT;
+    UPDATE transactions SET bill_id = json_extract(raw, '$.creditCardMetadata.billId') WHERE raw IS NOT NULL;
+    """,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 TRANSACTION_COLUMNS = (
     "id, account_id, date, description, amount, pluggy_category, operation_type, bill_month, "
-    "installment_number, total_installments, counterpart, raw"
+    "installment_number, total_installments, counterpart, raw, bill_id"
 )
 
 
@@ -136,7 +140,7 @@ class Store:
                 (account_id, date_from.isoformat(), date_to.isoformat()),
             )
             self._connection.executemany(
-                f"INSERT OR REPLACE INTO transactions ({TRANSACTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT OR REPLACE INTO transactions ({TRANSACTION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         transaction.id,
@@ -151,6 +155,7 @@ class Store:
                         transaction.total_installments,
                         transaction.counterpart,
                         json.dumps(raw_by_id[transaction.id], ensure_ascii=False) if transaction.id in raw_by_id else None,
+                        transaction.bill_id,
                     )
                     for transaction in transactions
                 ],
@@ -244,7 +249,7 @@ class Store:
         ]
 
     def transactions(self) -> list[Transaction]:
-        rows = self._connection.execute("SELECT * FROM transactions ORDER BY date, id").fetchall()
+        rows = self._connection.execute(f"SELECT {TRANSACTION_COLUMNS} FROM transactions ORDER BY date, id").fetchall()
         return [
             Transaction(
                 id=row[0],
@@ -258,6 +263,7 @@ class Store:
                 installment_number=row[8],
                 total_installments=row[9],
                 counterpart=row[10],
+                bill_id=row[12],
             )
             for row in rows
         ]

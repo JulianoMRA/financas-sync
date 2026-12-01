@@ -106,7 +106,8 @@ Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digi
 
 ## Notas
 - Transações via `GET /v2/transactions` (cursor). O `/transactions` antigo retorna 410 pra aplicações novas.
-- `billForecastDate` é o mês do fechamento: quando o cartão vence antes do dia em que fecha (ex.: fecha 24, vence 1), a fatura vence no mês seguinte.
+- `billForecastDate` é o mês do fechamento: quando o cartão vence antes do dia em que fecha (ex.: fecha 24, vence 1), a fatura vence no mês seguinte. Depois que a fatura fecha, ele deixa de ser confiável; aí vale o `billId` de cada compra (ver `docs/dados-do-pluggy.md`).
+- **Conferência das faturas:** o `status` e o painel conferem a última fatura fechada de cada cartão com o total que o banco informa, pelo saldo corrido (fatura anterior + tudo o que tem o `billId` dela). Diferença acima de R$ 1 vira aviso, dizendo quanto falta ou sobra nos dados. Fatura com compra gravada antes de o `billId` ser guardado não é conferida, porque não dá pra saber se ela está completa.
 - Transação pendente pode mudar de id quando é lançada; por isso o sync reescreve a janela inteira de cada conta.
 - A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias (informe a validade em `PLUGGY_SECRET_EXPIRES_AT`). O Meu Pluggy atualiza os dados a cada 24h. O `status` e o topo do painel avisam 30 dias antes de vencer, com conexão quebrada ou com dados de mais de 48h.
 - Chamadas ao Pluggy são repetidas até 3 vezes (espera de 1s e 2s) em 429, 5xx e falha de rede.
@@ -114,7 +115,7 @@ Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digi
 
 ## Limitações conhecidas
 Achadas no uso real e ainda abertas. A regra do projeto: toda lacuna de dado que o Open Finance poderia responder vira melhoria, com teste.
-- **Fatura fechada não é conferida com o total do banco.** As transações marcadas com o `billForecastDate` de uma fatura nem sempre somam o total que o banco informa pra ela. Falta um aviso quando a conta não fecha.
+- **Compra parcelada que o Open Finance não manda nunca fica de fora da previsão.** Se nenhuma parcela chega pela API, não há de onde deduzir as futuras. A conferência acusa a diferença quando a fatura fecha, mas só a fatura (o PDF) diz o que era.
 
 ## Privacidade
 - Credenciais (`.env`), o banco local (`data/`) e os TOMLs com o plano e as regras ficam fora do git. Os `.example` mostram o formato com dados fictícios.

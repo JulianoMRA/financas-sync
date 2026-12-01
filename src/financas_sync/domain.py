@@ -61,6 +61,8 @@ class Transaction:
     installment_number: int | None = None
     total_installments: int | None = None
     counterpart: str | None = None
+    # The bill a posted card transaction belongs to; billForecastDate is not reliable once a bill closes.
+    bill_id: str | None = None
 
     @property
     def key(self) -> str:
@@ -126,6 +128,7 @@ def transaction_from_json(raw: JsonObject) -> Transaction:
         installment_number=card.get("installmentNumber"),
         total_installments=card.get("totalInstallments"),
         counterpart=counterpart_name(raw),
+        bill_id=card.get("billId"),
     )
 
 

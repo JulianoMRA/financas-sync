@@ -18,7 +18,10 @@ Notas de uso real com três bancos (um banco tradicional, Inter e Nubank) conect
 - `creditCardMetadata.billForecastDate` é o mês do **fechamento** da fatura. Com fechamento no dia 24 e vencimento no dia 1, a fatura "de novembro" vence em 1º de dezembro.
 - O pagamento da fatura anterior aparece com o `billForecastDate` da fatura nova: descontar antes de somar a fatura aberta.
 - Quem adianta pagamento de fatura vê o total líquido. Antes de tirar conclusão sobre gasto a partir do valor da fatura, conferir se houve adiantamento.
-- Nem sempre as transações marcadas com o `billForecastDate` de uma fatura fechada somam o total que o banco informa pra ela. Já vimos duas parcelas seguidas da mesma compra marcadas na mesma fatura.
+- **O `billForecastDate` não é confiável depois que a fatura fecha.** No Inter, as compras das faturas antigas vêm marcadas com o mês do **vencimento**, e as da fatura fechada mais recente, com o do fechamento. Resultado: duas faturas seguidas aparecem com o mesmo mês, e a soma das "marcadas" passa muito do total do banco.
+- **O vínculo certo é o `creditCardMetadata.billId`**, que vem em toda compra já lançada (a da fatura aberta vem sem). A ferramenta guarda esse campo e, quando a fatura é conhecida, usa o fechamento dela como mês da compra.
+- **O total da fatura fechada é um saldo corrido:** total da fatura anterior + tudo o que tem o `billId` dela (compras e créditos positivos e negativos, e os pagamentos feitos no período, negativos). Vale nos dois bancos. Só a soma das compras não fecha quando há pagamento adiantado ou sobra da fatura anterior.
+- **O Open Finance pode não mandar uma compra parcelada inteira.** Já vimos uma compra em 12x de que nenhuma parcela veio pela API, nem as já lançadas; a diferença só apareceu comparando o total da fatura com os lançamentos. Como não há parcela nenhuma, a dedução de parcelas não tem de onde partir.
 
 ## Parcelas
 - `installmentNumber` e `totalInstallments` dizem qual parcela é.

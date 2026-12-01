@@ -47,6 +47,7 @@ Simulação não grava nada: se o usuário decidir comprar, aí sim entra no pla
 - Contexto que o TOML não guarda (o porquê, um acordo com alguém) vai na nota, fora dos marcadores.
 
 ### 4. Pendências do painel, na hora
+- **Fatura que não fecha** (aviso do `status`): ler o PDF da fatura (o banco costuma mandar por e-mail no fechamento), achar o lançamento que falta ou sobra e só então perguntar ao usuário.
 - **Não identificado** (passou da data e não apareceu no extrato): perguntar o que houve e rodar `financas confirmar "<item>" YYYY-MM` (ou `--cancelar`). O mês é o da data do item, que pode ser um mês anterior: pendência não some na virada.
 - **A revisar: gastos**: propor a categoria e rodar `financas revisar <chave> <categoria> --nota "..."`.
 - **Entradas não planejadas**: reembolso (alguém pagou a parte dele) vai com a categoria do gasto, que ele abate; presente ou extra vai como `Ignorar`.
