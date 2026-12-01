@@ -18,7 +18,7 @@ numero = "5678"
 apelido = "Cartao antigo"
 vencimento = 1
 fechamento = 24
-legado = true  # sem gasto novo: entra a fatura que fecha no mês
+legado = true  # cartão com parcelas longas: entra a fatura que fecha no mês, e as parcelas ficam fora dos limites
 
 [[entrada]]
 nome = "Salario"
