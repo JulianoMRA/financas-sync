@@ -2,7 +2,7 @@ import argparse
 import json
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +21,7 @@ from financas_sync.config import ConfigError, load_config, resolve_config_dir, s
 from financas_sync.confirmations import CANCELLED, DONE, Confirmation, append_confirmation, load_confirmations
 from financas_sync.domain import Account, BankItem, Bill, Investment, Transaction, money
 from financas_sync.health import Health, check_health
+from financas_sync.installments import inference_warning, inferred_installments, with_inferred_installments
 from financas_sync.markdown import MarkdownError, replace_generated_block
 from financas_sync.monthly import month_markdown, month_report, month_title
 from financas_sync.plan_markdown import plan_markdown
@@ -172,11 +173,12 @@ class Inputs:
     investments: list[Investment]
 
     def builder(self, today: date, planning: Planning | None = None) -> PainelBuilder:
+        plan = with_inferred_installments(planning or self.planning, self.accounts, self.transactions, self.bills, today)
         return PainelBuilder(
             self.accounts,
             self.transactions,
             self.bills,
-            planning or self.planning,
+            plan,
             self.categorizer,
             today,
             self.confirmations,
@@ -210,13 +212,16 @@ def load_inputs() -> Inputs:
 
 
 def current_health(inputs: Inputs) -> Health:
-    return check_health(
+    health = check_health(
         inputs.items,
         inputs.accounts,
         lambda account: inputs.planning.nickname(account.name, account.number),
         datetime.now(),
         secret_expiry(ENV_FILE, os.environ),
     )
+    inferred = inferred_installments(inputs.planning, inputs.accounts, inputs.transactions, inputs.bills, date.today())
+    warning = inference_warning(inferred)
+    return replace(health, warnings=(*health.warnings, warning)) if warning else health
 
 
 def run_status(as_json: bool) -> None:
