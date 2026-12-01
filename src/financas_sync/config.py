@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 REQUIRED_KEYS = ("PLUGGY_CLIENT_ID", "PLUGGY_CLIENT_SECRET", "PLUGGY_ITEM_IDS")
@@ -39,3 +40,24 @@ def read_env_file(env_file: Path) -> dict[str, str]:
         key, value = stripped.split("=", 1)
         values[key.strip()] = value.strip().strip("\"'")
     return values
+
+
+CONFIG_DIR_KEY = "FINANCAS_CONFIG_DIR"
+
+
+def resolve_config_dir(env_file: Path, environment: Mapping[str, str], default: Path) -> Path:
+    value = environment.get(CONFIG_DIR_KEY) or read_env_file(env_file).get(CONFIG_DIR_KEY)
+    return Path(value) if value else default
+
+
+SECRET_EXPIRY_KEY = "PLUGGY_SECRET_EXPIRES_AT"
+
+
+def secret_expiry(env_file: Path, environment: Mapping[str, str]) -> date | None:
+    value = environment.get(SECRET_EXPIRY_KEY) or read_env_file(env_file).get(SECRET_EXPIRY_KEY)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise ConfigError(f"{SECRET_EXPIRY_KEY} deve ser uma data YYYY-MM-DD (veio {value!r})") from error

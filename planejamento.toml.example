@@ -1,6 +1,7 @@
 # Copie para planejamento.toml (fora do git) e preencha.
 # padrao: regex na descrição e no nome de quem paga/recebe. Com padrao, o item só conta como
-# realizado quando a transação aparece (valor com tolerância de 10%); sem padrao, vale a data.
+# realizado quando a transação aparece com o mesmo valor; tolerancia = 0.05 aceita 5% de diferença
+# (pra conta que varia, como a de celular). Sem padrao, vale a data.
 # de/ate: meses YYYY-MM em que o item vale.
 
 [apelidos]
@@ -58,4 +59,6 @@ limites = [
 nome = "Compra planejada"
 valor = 150.00
 data = "2026-12-16"
-padrao = "NOME DA LOJA"  # opcional: sai do previsto quando a compra aparece no extrato
+# padrao (opcional): sai do previsto quando a compra aparece no extrato, e a compra fica fora dos limites.
+# Sem padrao, vira "não identificado" quando a data passa e continua contando até o `financas confirmar`.
+padrao = "NOME DA LOJA"

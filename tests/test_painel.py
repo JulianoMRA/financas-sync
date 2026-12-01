@@ -2,7 +2,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from financas_sync.categorize import Categorizer, parse_category_config
+from financas_sync.categorize import Categorizer, Review, parse_category_config
+from financas_sync.confirmations import CANCELLED, DONE, Confirmation
 from financas_sync.domain import Account, Bill, Transaction
 from financas_sync.painel import Painel, PainelBuilder, month_cycle, next_month_cycle
 from financas_sync.planning import parse_planning
@@ -53,7 +54,12 @@ BASE_TRANSACTIONS = [
 INTER_CLOSED = Bill(id="b1", account_id="inter-card", due_date=date(2026, 12, 1), closing_date=date(2026, 11, 23), total=Decimal("500"), paid=Decimal("500"))
 
 
-def build(today: date, planning_overrides: dict[str, Any] | None = None, transactions: list[Transaction] | None = None) -> Painel:
+def build(
+    today: date,
+    planning_overrides: dict[str, Any] | None = None,
+    transactions: list[Transaction] | None = None,
+    confirmations: list[Confirmation] | None = None,
+) -> Painel:
     planning = parse_planning({**BASE_PLANNING, **(planning_overrides or {})})
     return PainelBuilder(
         [NUBANK, NUBANK_CARD, INTER_CARD],
@@ -62,6 +68,7 @@ def build(today: date, planning_overrides: dict[str, Any] | None = None, transac
         planning,
         Categorizer(CATEGORIES, []),
         today,
+        confirmations or [],
     ).build()
 
 
@@ -152,14 +159,54 @@ def test_should_mark_pattern_income_as_received_once_it_arrives() -> None:
     assert painel.pending_income == Decimal("1300.00")  # only the bolsa of the 28th is still to come
 
 
-def test_should_drop_pattern_items_overdue_for_more_than_the_grace_period() -> None:
+def test_should_flag_overdue_income_instead_of_assuming_it_arrived() -> None:
     planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 1, "padrao": "REPASSE"}]}
 
-    late = build(date(2026, 12, 5), planning, [])
-    forgotten = build(date(2026, 12, 12), planning, [])
+    waiting = build(date(2026, 12, 5), planning, [])
+    overdue = build(date(2026, 12, 12), planning, [])
 
-    assert "Repasse" in [item.name for item in late.agenda]
-    assert "Repasse" not in [item.name for item in forgotten.agenda]
+    assert [(item.name, item.late) for item in waiting.agenda if item.name == "Repasse"] == [("Repasse", False)]
+    assert [(item.name, item.late) for item in overdue.agenda if item.name == "Repasse"] == [("Repasse", True)]
+    # Overdue income is shown but no longer counted as money coming in.
+    assert overdue.pending_income == Decimal("1850.00")
+
+
+def test_should_keep_counting_an_overdue_outflow() -> None:
+    planning = {"saida": [{"nome": "Academia", "valor": 54, "dia": 1, "padrao": "PAULO"}]}
+
+    painel = build(date(2026, 12, 12), planning, [])
+
+    assert [(item.name, item.late) for item in painel.agenda if item.name == "Academia"] == [("Academia", True)]
+    assert painel.pending_outflows == Decimal("147.80")  # Academia + YouTube + iCloud
+
+
+def test_should_flag_a_planned_purchase_without_pattern_once_its_date_passes() -> None:
+    planning = {"planejado": [{"nome": "Passagens", "valor": 360, "data": "2026-12-08"}]}
+
+    painel = build(date(2026, 12, 10), planning)
+
+    assert [(item.name, item.late) for item in painel.agenda if item.name == "Passagens"] == [("Passagens", True)]
+
+
+def test_should_drop_items_confirmed_as_done_or_cancelled() -> None:
+    planning = {
+        "entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 1, "padrao": "REPASSE"}],
+        "planejado": [
+            {"nome": "Passagens", "valor": 360, "data": "2026-12-08"},
+            {"nome": "Viagem", "valor": 2000, "data": "2027-01-05"},
+        ],
+    }
+    confirmations = [
+        Confirmation("Repasse", "2026-12", DONE),
+        Confirmation("Passagens", "2026-12", DONE),
+        Confirmation("Viagem", "2027-01", CANCELLED),
+    ]
+
+    painel = build(date(2026, 12, 12), planning, [], confirmations)
+    unconfirmed = build(date(2026, 12, 12), planning, [])
+
+    assert not {"Repasse", "Passagens"} & {item.name for item in painel.agenda}
+    assert painel.next_cycle.starting_free - unconfirmed.next_cycle.starting_free == Decimal("2360.00")
 
 
 def test_should_not_take_an_incoming_pix_as_payment_of_an_outflow() -> None:
@@ -224,3 +271,149 @@ def test_should_drop_a_planned_purchase_once_it_shows_up() -> None:
 
     assert "Roupa" in [item.name for item in waiting.agenda]
     assert "Roupa" not in [item.name for item in done.agenda]
+
+
+def installment(tx_id: str, day: date, number: int, total: int, bill_month: str, amount: str = "50.00") -> Transaction:
+    return tx(
+        tx_id,
+        NUBANK_CARD,
+        day,
+        amount,
+        f"Mercado*Mercadolivre {number}/{total}",
+        pluggy_category="Food delivery",
+        bill_month=bill_month,
+        installment_number=number,
+        total_installments=total,
+    )
+
+
+def test_should_count_each_installment_in_the_month_its_bill_is_due() -> None:
+    transactions = [
+        installment("p2", date(2026, 10, 20), 2, 3, "2026-12"),
+        installment("p3", date(2026, 10, 20), 3, 3, "2027-01"),
+    ]
+
+    december = build(date(2026, 12, 10), transactions=transactions)
+    january = build(date(2027, 1, 10), transactions=transactions)
+
+    assert dict(december.spending) == {"Alimentação": Decimal("50.00")}
+    assert dict(january.spending) == {"Alimentação": Decimal("50.00")}
+
+
+def test_should_keep_anticipated_installments_out_of_spending_and_reviews() -> None:
+    transactions = [
+        installment("p4", date(2026, 11, 15), 4, 6, "2026-12"),
+        installment("p5", date(2026, 11, 25), 5, 6, "2026-12"),
+        installment("p6", date(2026, 11, 25), 6, 6, "2026-12"),
+    ]
+
+    painel = build(date(2026, 12, 10), transactions=transactions)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("50.00")}
+    assert painel.reviews == ()
+
+
+def test_should_keep_two_identical_purchases_as_regular_installments() -> None:
+    transactions = [
+        installment("a1", date(2026, 12, 2), 1, 2, "2026-12"),
+        installment("b1", date(2026, 12, 3), 1, 2, "2026-12"),
+    ]
+
+    painel = build(date(2026, 12, 10), transactions=transactions)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}
+
+
+def test_should_warn_about_reviews_that_lost_their_transaction() -> None:
+    lost = Review("deadbeef", "Lazer", account_id="nu", on=date(2026, 12, 2), amount=Decimal("-55.00"), description="Show")
+    painel = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        BASE_TRANSACTIONS,
+        [INTER_CLOSED],
+        parse_planning(BASE_PLANNING),
+        Categorizer(CATEGORIES, [lost], BASE_TRANSACTIONS),
+        date(2026, 12, 10),
+    ).build()
+
+    assert [review.description for review in painel.orphan_reviews] == ["Show"]
+
+
+def test_should_net_a_reviewed_reimbursement_against_its_category() -> None:
+    show = tx("show", NUBANK_CARD, date(2026, 12, 3), "100.00", "Ingresso", pluggy_category="Food delivery", bill_month="2027-01")
+    refund = tx("refund", NUBANK, date(2026, 12, 4), "35.00", "Transferência Recebida", counterpart="ANA PEREIRA SOUZA")
+    review = Review(refund.key, "Alimentação", "Ana pagou a parte dela")
+    painel = PainelBuilder(
+        [NUBANK, NUBANK_CARD, INTER_CARD],
+        [show, refund],
+        [INTER_CLOSED],
+        parse_planning(BASE_PLANNING),
+        Categorizer(CATEGORIES, [review], [show, refund]),
+        date(2026, 12, 10),
+    ).build()
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("65.00")}
+
+
+def test_should_list_unplanned_income_apart_from_spending_to_review() -> None:
+    refund = tx("refund", NUBANK, date(2026, 12, 4), "35.00", "Transferência Recebida", counterpart="ANA PEREIRA SOUZA")
+
+    painel = build(date(2026, 12, 10), transactions=[*BASE_TRANSACTIONS, refund])
+
+    assert [(item.description, item.direction) for item in painel.reviews] == [
+        ("Transferência Recebida", "entrada"),
+        ("Pix enviado", "saida"),
+    ]
+
+
+def test_should_not_take_a_pix_with_another_amount_as_the_planned_one() -> None:
+    planning = {"entrada": [*BASE_PLANNING["entrada"], {"nome": "Repasse", "valor": 142, "dia": 30, "padrao": "JOSE SILVA"}]}
+    gift = [*BASE_TRANSACTIONS, tx("presente", NUBANK, date(2026, 12, 28), "130.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 29), planning, gift)
+
+    assert "Repasse" in [item.name for item in painel.agenda]
+
+
+def test_should_accept_another_amount_within_the_item_tolerance() -> None:
+    planning = {"assinatura": [{"nome": "Claro", "valor": 60, "cartao": "Nubank Gold", "padrao": "CLARO", "tolerancia": 0.1}]}
+    posted = [*BASE_TRANSACTIONS, tx("claro", NUBANK_CARD, date(2026, 12, 3), "64.00", "CLARO P FATURA", bill_month="2027-01")]
+
+    painel = build(date(2026, 12, 10), planning, posted)
+
+    assert "Claro" not in [item.name for item in painel.agenda]
+
+
+def test_should_use_each_transaction_for_one_item_only() -> None:
+    planning = {
+        "entrada": [
+            *BASE_PLANNING["entrada"],
+            {"nome": "Repasse A", "valor": 120, "dia": 20, "padrao": "JOSE SILVA"},
+            {"nome": "Repasse B", "valor": 120, "dia": 22, "padrao": "JOSE SILVA"},
+        ]
+    }
+    one = [*BASE_TRANSACTIONS, tx("repasse", NUBANK, date(2026, 12, 21), "120.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 23), planning, one)
+
+    assert len([item for item in painel.agenda if item.name.startswith("Repasse")]) == 1
+
+
+def test_should_list_a_pix_from_a_planned_person_outside_the_item_window_as_unplanned_income() -> None:
+    early = [*BASE_TRANSACTIONS, tx("presente", NUBANK, date(2026, 12, 5), "550.00", "Transferência Recebida|JOSE SILVA COSTA")]
+
+    painel = build(date(2026, 12, 6), transactions=early)
+
+    assert ("Transferência Recebida|JOSE SILVA COSTA", "entrada") in [(item.description, item.direction) for item in painel.reviews]
+    assert "Mesada" in [item.name for item in painel.agenda]
+
+
+def test_should_keep_a_planned_purchase_out_of_the_limits_once_it_shows_up() -> None:
+    planning = {"planejado": [{"nome": "Roupa", "valor": 300, "data": "2026-12-16", "padrao": "INDITEX"}]}
+    bought = [
+        *BASE_TRANSACTIONS,
+        tx("roupa", NUBANK_CARD, date(2026, 12, 12), "289.00", "INDITEX BRASIL", pluggy_category="Food delivery", bill_month="2027-01"),
+    ]
+
+    painel = build(date(2026, 12, 13), planning, bought)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}

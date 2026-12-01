@@ -65,6 +65,8 @@ class Transaction:
     @property
     def key(self) -> str:
         source = f"{self.account_id}|{self.date.isoformat()}|{self.amount}|{self.description.strip().lower()}"
+        if self.installment_number is not None:
+            source += f"|{self.installment_number}"
         return hashlib.sha1(source.encode("utf-8")).hexdigest()[:8]
 
     @property
@@ -141,3 +143,54 @@ def bill_from_json(raw: JsonObject, account_id: str) -> Bill:
 
 def local_date_from_day(timestamp: str) -> date:
     return date.fromisoformat(timestamp[:10])
+
+
+@dataclass(frozen=True)
+class BankItem:
+    """One bank connection on Pluggy: its health and how long the consent lasts."""
+
+    id: str
+    connector: str
+    status: str
+    execution_status: str
+    last_updated_at: datetime | None
+    consent_expires_at: date | None
+
+
+@dataclass(frozen=True)
+class Investment:
+    id: str
+    item_id: str
+    name: str
+    kind: str
+    subtype: str
+    balance: Decimal
+    status: str
+    due_date: date | None = None
+
+
+def item_from_json(raw: JsonObject) -> BankItem:
+    updated = raw.get("lastUpdatedAt")
+    consent = raw.get("consentExpiresAt")
+    return BankItem(
+        id=raw["id"],
+        connector=(raw.get("connector") or {}).get("name", ""),
+        status=raw.get("status") or "",
+        execution_status=raw.get("executionStatus") or "",
+        last_updated_at=local_datetime(updated).replace(second=0, microsecond=0) if updated else None,
+        consent_expires_at=local_date(consent) if consent else None,
+    )
+
+
+def investment_from_json(raw: JsonObject) -> Investment:
+    due = raw.get("dueDate")
+    return Investment(
+        id=raw["id"],
+        item_id=raw.get("itemId", ""),
+        name=raw.get("name") or "",
+        kind=raw.get("type") or "",
+        subtype=raw.get("subtype") or "",
+        balance=money(raw.get("balance")),
+        status=raw.get("status") or "",
+        due_date=local_date(due) if due else None,
+    )

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -115,3 +116,70 @@ def test_should_parse_planning_and_pick_reserve_and_budget_by_month() -> None:
     assert planning.nickname("GOLD", "2222") == "Inter Gold"
     assert planning.nickname("Nu Pagamentos S.A.", "123") == "Nubank"
     assert planning.planned[0].pattern == "INDITEX"
+
+
+def test_should_keep_a_review_when_the_pending_transaction_posts_on_another_day() -> None:
+    pending = make_transaction("UBER *TRIP", "-23.50")
+    review = review_of(pending, "Namoro", "Volta da casa da Ana")
+    posted = replace(pending, id="tx-posted", date=date(2026, 11, 22))
+
+    result = make_categorizer([review]).categorize(posted, "Nubank", is_card=False)
+
+    assert (result.category, result.note) == ("Namoro", "Volta da casa da Ana")
+
+
+def test_should_not_carry_a_review_to_a_similar_transaction_far_away() -> None:
+    pending = make_transaction("UBER *TRIP", "-23.50", category="Taxi and ride-hailing")
+    review = review_of(pending, "Namoro")
+    next_month = replace(pending, id="tx-later", date=date(2026, 12, 20))
+
+    assert make_categorizer([review]).categorize(next_month, "Nubank", is_card=False).category == "Transporte"
+
+
+def test_should_report_reviews_that_no_longer_match_any_transaction() -> None:
+    kept = make_transaction("iFood", "-30.00")
+    gone = replace(make_transaction("Loja X", "-80.00"), date=date(2026, 11, 21))
+    categorizer = make_categorizer([review_of(kept, "Namoro"), review_of(gone, "Compras")])
+
+    assert [review.description for review in categorizer.orphan_reviews([kept])] == ["Loja X"]
+
+
+def test_should_ignore_old_reviews_outside_the_stored_history() -> None:
+    old = replace(make_transaction("Loja antiga", "-80.00"), date=date(2025, 1, 10))
+    current = make_transaction("iFood", "-30.00")
+
+    assert make_categorizer([review_of(old, "Compras")]).orphan_reviews([current]) == []
+
+
+def test_should_save_review_context_and_load_it_back(tmp_path: Path) -> None:
+    path = tmp_path / "revisoes.toml"
+    review = review_of(make_transaction("UBER *TRIP", "-23.50"), "Namoro", "nota")
+
+    append_review(path, review)
+
+    assert load_reviews(path) == [review]
+
+
+def review_of(transaction: Transaction, category: str, note: str | None = None) -> Review:
+    return Review(
+        transaction.key,
+        category,
+        note,
+        account_id=transaction.account_id,
+        on=transaction.date,
+        amount=transaction.amount,
+        description=transaction.description,
+    )
+
+
+def test_should_find_a_planned_item_by_name_ignoring_case() -> None:
+    planning = parse_planning(
+        {
+            "entrada": [{"nome": "Mesada da Vó Zélia", "valor": 550}],
+            "planejado": [{"nome": "Passagens", "valor": 360, "data": "2026-12-08"}],
+        }
+    )
+
+    assert planning.item_name("mesada da vó zélia") == "Mesada da Vó Zélia"
+    assert planning.item_name("Passagens") == "Passagens"
+    assert planning.item_name("Viagem") is None
