@@ -8,3 +8,5 @@ __pycache__/
 planejamento.toml
 categorias.toml
 revisoes.toml
+
+.dados-pessoais
