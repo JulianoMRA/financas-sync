@@ -59,7 +59,7 @@ def plan_markdown(planning: Planning, today: date) -> str:
         "### Cartões",
         *table(
             ["Cartão", "Fecha", "Vence", "Uso"],
-            [[c.nickname, str(c.closing_day), str(c.due_day), "legado (sem gasto novo)" if c.legacy else "em uso"] for c in planning.cards],
+            [[c.nickname, str(c.closing_day), str(c.due_day), "legado (parcelas fora dos limites)" if c.legacy else "em uso"] for c in planning.cards],
         ),
         "",
         "### Reserva (caixinha)",

@@ -262,6 +262,10 @@ class PainelBuilder:
         card = self._planning.card(account.number)
         return bool(account.is_card and card and card.legacy)
 
+    def is_legacy_installment(self, transaction: Transaction, account: Account) -> bool:
+        # The projection counts a legacy card's installments in its bills, on top of the limits; purchases paid at once count like any card's.
+        return self.is_legacy_card(account) and is_installment(transaction)
+
     def card_statuses(self) -> list[CardStatus]:
         statuses: list[CardStatus] = []
         for account in self._accounts.values():
@@ -433,7 +437,7 @@ class PainelBuilder:
         anticipated = anticipated_installments(self._transactions)
         for tx in self._transactions:
             account = self._accounts[tx.account_id]
-            if tx.id in anticipated or self.is_legacy_card(account) or tx.date > self._today:
+            if tx.id in anticipated or self.is_legacy_installment(tx, account) or tx.date > self._today:
                 continue
             if not cycle.start <= self.spend_date(tx, account) <= cycle.end:
                 continue
