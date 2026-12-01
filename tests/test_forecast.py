@@ -55,6 +55,20 @@ def test_should_open_a_bill_with_only_expected_charges_when_the_bank_has_nothing
     assert result[0].situation == EXPECTED
 
 
+def test_should_put_a_card_charge_left_from_last_month_in_the_bill_still_open() -> None:
+    late = {"assinatura": [{"nome": "Claro", "valor": 64.90, "dia": 28, "cartao": "Nubank Gold", "padrao": "CLARO", "ate": "2026-11"}]}
+
+    before_closing = forecasts(date(2026, 12, 1), date(2027, 1, 31), late)
+    after_closing = forecasts(date(2026, 12, 18), date(2027, 1, 31), late)
+
+    def claro(result: list[BillForecast]) -> list[tuple[date, Decimal]]:
+        return [(forecast.due_date, charge.amount) for forecast in result for charge in forecast.expected if charge.name == "Claro"]
+
+    assert claro(before_closing) == [(date(2026, 12, 22), Decimal("64.90"))]
+    # The December bill closed on the 15th: if the charge posts now, it falls in January's.
+    assert claro(after_closing) == [(date(2027, 1, 22), Decimal("64.90"))]
+
+
 def test_should_call_a_bill_confirmed_when_the_plan_expects_nothing_else_in_it() -> None:
     result = forecasts(date(2026, 12, 10), date(2027, 1, 1), {"assinatura": []})
 

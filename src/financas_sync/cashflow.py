@@ -42,7 +42,7 @@ def scheduled_events(builder: PainelBuilder, until: date) -> list[FlowEvent]:
     """Plan items paid straight from the account; charges on a card are paid inside their bill."""
     events: list[FlowEvent] = []
     for cycle in cycles_until(builder.today, until):
-        for item in builder.pending_agenda(cycle):
+        for item in builder.open_agenda(cycle):
             # Overdue income is not counted: money that did not arrive cannot be spent.
             if (item.late and item.amount > 0) or card_of(builder.planning, item):
                 continue

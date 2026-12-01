@@ -95,6 +95,16 @@ def test_should_pay_a_card_purchase_inside_the_bill_it_falls_in() -> None:
     assert "Passagens" not in [event.name for event in result.events]
 
 
+def test_should_keep_an_open_item_of_last_month_in_the_flow_as_due_today() -> None:
+    planned = {"planejado": [{"nome": "Resto da gasolina", "valor": 50, "data": "2026-11-30"}]}
+
+    result = flow(date(2026, 12, 1), date(2026, 12, 31), planned)
+
+    assert (date(2026, 12, 1), "Resto da gasolina", Decimal("-50.00")) in [
+        (event.on, event.name, event.amount) for event in result.events
+    ]
+
+
 def test_should_place_the_reserve_on_its_day() -> None:
     result = flow(date(2026, 12, 10), date(2027, 1, 31), {"reserva": [{"de": "2027-01", "valor": 200, "dia": 10}]})
 
