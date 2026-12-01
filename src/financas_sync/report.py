@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from typing import Any
 
+from financas_sync.domain import amount_in_account_currency
 from financas_sync.models import AccountData, InvestmentData, ItemData
 
 JsonObject = dict[str, Any]
@@ -102,7 +103,7 @@ def render_transactions(transactions: list[JsonObject]) -> list[str]:
                 description=escape_cell(transaction.get("description", "")),
                 category=escape_cell(transaction.get("category") or "-"),
                 kind=transaction.get("type", "-"),
-                amount=format_brl(transaction.get("amount") or 0),
+                amount=format_brl(amount_in_account_currency(transaction) or 0),
             )
         )
     return rows

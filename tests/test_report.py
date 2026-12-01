@@ -95,6 +95,27 @@ def test_should_render_credit_card_details_and_bills() -> None:
     assert "Sem transações no período." in report
 
 
+def test_should_render_foreign_purchase_in_reais() -> None:
+    account = AccountData(
+        account={"name": "Nubank", "type": "CREDIT", "subtype": "CREDIT_CARD", "balance": 487.0},
+        transactions=[
+            {
+                "date": "2026-11-27T13:50:24.001Z",
+                "description": "Anthropic* Claude Sub",
+                "category": "Software",
+                "type": "DEBIT",
+                "amount": 81.14,
+                "amountInAccountCurrency": 487,
+                "currencyCode": "USD",
+            },
+        ],
+    )
+
+    report = render_report(*PERIOD, [make_item(accounts=[account])])
+
+    assert "| 2026-11-27 | Anthropic* Claude Sub | Software | DEBIT | R$ 487,00 |" in report
+
+
 def test_should_list_only_funded_investments_and_count_empty_ones() -> None:
     investments = [
         InvestmentData(
