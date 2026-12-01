@@ -68,7 +68,7 @@ Tudo que é gerado fica em `data/` (fora do git). As correções do `revisar` v�
 - **Confirmar:** `financas confirmar "<item>" <YYYY-MM>` marca um item como feito (`--cancelar` como cancelado). Grava no `revisoes.toml` e tira o item da conta daquele mês.
 - **Faturas: confirmado e esperado:** o `painel` e o `faturas` mostram, pra cada fatura que vence até o fim do mês seguinte, o que já está lançado, o que o plano ainda espera nela e o total. O `faturas --json` sai como `{"cartoes": [...], "previsao": [...]}`, e o `painel --json` ganha a chave `faturas`.
 - **"Dados de":** a hora em que o Pluggy atualizou os bancos pela última vez (o mais antigo dos três), não a hora do sync.
-- **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". O cartão legado fica de fora, porque já entra pela fatura.
+- **Categorias:** revisão manual > regras do `categorias.toml` > mapa das categorias do Pluggy. O que bate com um item planejado (bolsa, mesada, assinatura) não entra no gasto variável. O que não tem categoria vai pra "a revisar". No cartão `legado`, compra à vista conta como em qualquer cartão; parcela fica fora dos limites e da lista "a revisar", porque a projeção já soma as faturas dele (com todas as parcelas) por cima dos limites.
 - **Parcelas deduzidas:** o Nubank só mostra cada parcela quando ela é lançada, e o Inter às vezes não manda as futuras de uma compra. A ferramenta deduz as que faltam pela parcela mais avançada que o banco mandou (`installmentNumber`/`totalInstallments`), com o mesmo valor, cada uma na fatura em que vai cair. Elas entram como gasto planejado no cartão, aparecem nas faturas como "esperado" com o rótulo "(parcela deduzida)" e somem sozinhas quando a parcela real chega, porque a dedução é refeita a cada comando. Fica de fora: compra estornada (crédito do mesmo valor depois da parcela), parcela que o banco mandou com outra descrição e fatura já fechada. O `status` e o painel avisam quais compras tiveram parcelas deduzidas. No cartão normal, a parcela conta quando o banco a lança (logo depois do fechamento anterior); no `legado`, no mês em que a fatura dela fecha.
 - **Parcelas:** cada parcela conta no limite do mês em que vence a fatura dela, não na data da compra. Antecipação (várias parcelas da mesma compra na mesma fatura) fica fora dos limites: é dívida antiga paga antes, e já pesa no caixa pela fatura.
 
@@ -114,7 +114,6 @@ Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digi
 
 ## Limitações conhecidas
 Achadas no uso real e ainda abertas. A regra do projeto: toda lacuna de dado que o Open Finance poderia responder vira melhoria, com teste.
-- **Cartão `legado` fica de fora da categorização.** Ele entra só pela fatura, então uma compra nova nele não aparece na lista "a revisar" nem no gasto por categoria.
 - **Fatura fechada não é conferida com o total do banco.** As transações marcadas com o `billForecastDate` de uma fatura nem sempre somam o total que o banco informa pra ela. Falta um aviso quando a conta não fecha.
 
 ## Privacidade

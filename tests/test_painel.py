@@ -514,3 +514,38 @@ def test_should_keep_a_planned_purchase_out_of_the_limits_once_it_shows_up() -> 
     painel = build(date(2026, 12, 13), planning, bought)
 
     assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}
+
+
+def test_should_count_a_purchase_paid_at_once_on_a_legacy_card() -> None:
+    bought = [*BASE_TRANSACTIONS, tx("lanche", INTER_CARD, date(2026, 12, 5), "50.00", "iFood", pluggy_category="Food delivery", bill_month="2026-12")]
+
+    painel = build(date(2026, 12, 10), transactions=bought)
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("150.00")}
+
+
+def test_should_list_a_legacy_card_purchase_without_category_to_review() -> None:
+    bought = [*BASE_TRANSACTIONS, tx("loja", INTER_CARD, date(2026, 12, 6), "80.00", "LOJA DO BAIRRO", bill_month="2026-12")]
+
+    painel = build(date(2026, 12, 10), transactions=bought)
+
+    assert [(review.account, review.description, review.amount) for review in painel.reviews if review.account == "Inter Gold"] == [
+        ("Inter Gold", "LOJA DO BAIRRO", Decimal("80.00"))
+    ]
+
+
+def test_should_keep_legacy_card_installments_out_of_limits_and_reviews() -> None:
+    # The projection already counts a legacy card's installments in its bills, on top of the limits.
+    installment = tx(
+        "parcela", INTER_CARD, date(2026, 11, 10), "122.49", "LOJA ONLINE 7/12",
+        pluggy_category="Food delivery", bill_month="2026-11", installment_number=7, total_installments=12,
+    )
+    no_category = tx(
+        "parcela-2", INTER_CARD, date(2026, 11, 10), "73.00", "LOJA DE ROUPA 7/10",
+        bill_month="2026-11", installment_number=7, total_installments=10,
+    )
+
+    painel = build(date(2026, 12, 10), transactions=[*BASE_TRANSACTIONS, installment, no_category])
+
+    assert dict(painel.spending) == {"Alimentação": Decimal("100.00")}
+    assert "Inter Gold" not in [review.account for review in painel.reviews]
