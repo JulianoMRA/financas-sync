@@ -170,9 +170,15 @@ def matches_pattern(item: Recurring, transaction: Transaction, is_card: bool, ta
     return close_to(abs(transaction.amount), target if target is not None else item.amount, item.tolerance)
 
 
-def in_window(item: Recurring, on: date, transaction: Transaction, cycle_start: date) -> bool:
-    earliest = on - REALIZED_LOOKBACK if item.day is not None else cycle_start
-    return transaction.date >= earliest
+def latest_settlement(on: date, cycle: Cycle) -> date:
+    # A charge may post a few days into the next month; past the grace period it would be next month's item.
+    return max(cycle.end, on + OVERDUE_GRACE)
+
+
+def in_window(item: Recurring, on: date, transaction: Transaction, cycle: Cycle) -> bool:
+    if item.day is None:
+        return cycle.start <= transaction.date <= cycle.end
+    return on - REALIZED_LOOKBACK <= transaction.date <= latest_settlement(on, cycle)
 
 
 def closest(transactions: list[Transaction], on: date) -> Transaction | None:
@@ -285,7 +291,7 @@ class PainelBuilder:
         return [
             (transaction, self._accounts[transaction.account_id].is_card)
             for transaction in self._transactions
-            if cycle.start - REALIZED_LOOKBACK <= transaction.date <= cycle.end
+            if cycle.start - REALIZED_LOOKBACK <= transaction.date <= cycle.end + OVERDUE_GRACE
         ]
 
     def plan_matches(self, cycle: Cycle) -> PlanMatches:
@@ -300,7 +306,7 @@ class PainelBuilder:
                 transaction
                 for transaction, is_card in candidates
                 if transaction.id not in used
-                and in_window(first, on, transaction, cycle.start)
+                and in_window(first, on, transaction, cycle)
                 and matches_pattern(first, transaction, is_card, target)
             ]
             chosen = closest(options, on)
@@ -328,6 +334,7 @@ class PainelBuilder:
                 transaction
                 for transaction, is_card in candidates
                 if transaction.id not in used
+                and transaction.date <= latest_settlement(planned.on, cycle)
                 and direction_of(transaction, is_card) == OUTFLOW
                 and re.search(planned.pattern, transaction.searchable_text, re.IGNORECASE)
             ]
@@ -338,8 +345,13 @@ class PainelBuilder:
         return PlanMatches(frozenset(settled), used)
 
     def plan_transactions(self, cycle: Cycle) -> dict[str, str]:
-        """Transactions that settle a plan item of this cycle, or of the next one paid a few days early."""
-        return {**self.plan_matches(next_month_cycle(cycle)).by_transaction, **self.plan_matches(cycle).by_transaction}
+        """Transactions that settle a plan item of this cycle, of the next one paid early or of the previous one paid late."""
+        previous = month_cycle(cycle.start - timedelta(days=1))
+        return {
+            **self.plan_matches(previous).by_transaction,
+            **self.plan_matches(next_month_cycle(cycle)).by_transaction,
+            **self.plan_matches(cycle).by_transaction,
+        }
 
     def pending_agenda(self, cycle: Cycle) -> list[AgendaItem]:
         settled = self.plan_matches(cycle).settled
@@ -360,6 +372,26 @@ class PainelBuilder:
             late = is_planned_overdue(planned, self._today)
             agenda.append(AgendaItem(planned.on, planned.name, -planned.amount, PLANNED_KIND, late, planned.card))
         return agenda
+
+    def carried_agenda(self) -> list[AgendaItem]:
+        """Items earlier months left open, which stay pending until the bank shows them or they are confirmed.
+
+        Planned items come back from any month. Recurring ones only from the previous month, and only when
+        the bank can show them on a known day (pattern and day): after that, a missing one is noise, not a debt.
+        """
+        current = month_cycle(self._today)
+        previous = month_cycle(current.start - timedelta(days=1))
+        dated = {item.name for item in self.recurring_items() if item.pattern and item.day is not None}
+        carried = [item for item in self.pending_agenda(previous) if item.kind != PLANNED_KIND and item.name in dated]
+        months = {month_cycle(planned.on) for planned in self._planning.planned if planned.on < current.start}
+        for cycle in sorted(months, key=lambda cycle: cycle.start):
+            carried.extend(item for item in self.pending_agenda(cycle) if item.kind == PLANNED_KIND)
+        return carried
+
+    def open_agenda(self, cycle: Cycle) -> list[AgendaItem]:
+        """Pending items of a cycle; the current one also takes what earlier months left open."""
+        pending = self.pending_agenda(cycle)
+        return [*self.carried_agenda(), *pending] if cycle == month_cycle(self._today) else pending
 
     def bill_agenda(self, statuses: list[CardStatus], until: date, after: date | None = None) -> list[AgendaItem]:
         """Regular cards count in full right away; legacy cards count in the cycle where each bill closes."""
@@ -441,7 +473,7 @@ class PainelBuilder:
         statuses = self.card_statuses()
         balance = self.cash_balance()
 
-        agenda = self.pending_agenda(cycle)
+        agenda = self.open_agenda(cycle)
         # Overdue income stays visible but is not counted: money that did not arrive cannot be spent.
         pending_income = sum((item.amount for item in agenda if item.amount > 0 and not item.late), ZERO)
         pending_outflows = -sum((item.amount for item in agenda if item.amount < 0), ZERO)

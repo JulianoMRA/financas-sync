@@ -62,15 +62,17 @@ def bill_forecasts(builder: PainelBuilder, until: date) -> list[BillForecast]:
             if bill.due_date <= until:
                 forecasts[(status.nickname, bill.due_date)] = BillForecast(status.nickname, bill.month, bill.due_date, bill.amount)
     for cycle in cycles_until(builder.today, until):
-        for item in builder.pending_agenda(cycle):
+        for item in builder.open_agenda(cycle):
             card = card_of(builder.planning, item)
             if card is None:
                 continue
-            due = card_due_date(card, item.on)
+            # A charge that has not posted yet can only fall in a bill still open today.
+            charge_on = max(item.on, builder.today)
+            due = card_due_date(card, charge_on)
             if due > until:
                 continue
             key = (card.nickname, due)
-            current = forecasts.get(key) or BillForecast(card.nickname, card_closing_month(card, item.on), due)
+            current = forecasts.get(key) or BillForecast(card.nickname, card_closing_month(card, charge_on), due)
             charge = ExpectedCharge(item.on, item.name, -item.amount)
             forecasts[key] = replace(current, expected=(*current.expected, charge))
     return sorted(forecasts.values(), key=lambda forecast: (forecast.due_date, forecast.card))
