@@ -67,7 +67,7 @@ flowchart TB
 ## Decisões
 
 - **Mês do calendário.** "Quanto posso gastar" conta de 1 ao último dia do mês, não pelo ciclo do cartão ou do salário. A renda é uma entrada prevista como as outras.
-- **Nada é pago por suposição.** Item do plano com `padrao` só conta como realizado quando a transação aparece com o valor certo. Se atrasa, vira "não identificado" em vez de sumir.
+- **Nada é pago por suposição.** Item do plano com `padrao` só conta como realizado quando a transação aparece com o valor certo. Se atrasa, vira "não identificado" em vez de sumir, inclusive na virada do mês: o painel e o fluxo do mês atual levam o que os meses anteriores deixaram pendente.
 - **Uma transação paga um item só.** Evita que um Pix realize dois itens diferentes. A exceção é um Pix da mesma pessoa no mesmo dia que paga um grupo de itens (por exemplo, mesada e repasse juntos).
 - **Cartão sai no vencimento.** No fluxo, a fatura sai inteira no dia em que vence, aberta em confirmado e esperado.
 - **O TOML é a fonte, a nota só mostra.** As notas do vault recebem blocos gerados; contexto e decisões ficam fora dos marcadores e nunca são tocados.
