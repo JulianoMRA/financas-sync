@@ -60,6 +60,7 @@ flowchart TB
 | `simulation` | Aplica um cenário (compra, parcelamento, assinatura, entrada) numa cópia do plano e compara a projeção antes e depois |
 | `reserve` | Reserva de emergência: o que foi pedido até o mês contra o que está investido |
 | `health` | Saúde das conexões, validade do consentimento e do Client Secret |
+| `reconciliation` | Põe cada compra lançada na fatura do `billId` e confere a última fatura fechada de cada cartão com o total do banco (saldo corrido) |
 | `monthly`, `plan_markdown`, `markdown` | Resumo do mês e do plano em Markdown, escritos só entre os marcadores `<!-- financas:inicio -->` e `<!-- financas:fim -->` |
 | `render` | Tabelas do `rich` e serialização em JSON |
 | `report` | Export bruto do formato antigo (Markdown e JSON) |
