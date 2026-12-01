@@ -11,6 +11,7 @@ from financas_sync.planning import Planned
 from financas_sync.render import (
     dump_json,
     month_label,
+    render_bill_forecasts,
     render_cards,
     render_cash_flow,
     render_painel,
@@ -24,6 +25,7 @@ from financas_sync.render import (
 from financas_sync.reserve import ReserveStatus
 from financas_sync.simulation import Scenario, simulate
 from tests.test_cashflow import flow
+from tests.test_forecast import forecasts
 from tests.test_painel import NUBANK, build
 from tests.test_projection import projection
 from tests.test_simulation import PLANNING, builder_for
@@ -79,6 +81,36 @@ def test_should_render_the_cash_flow_and_its_tightest_day() -> None:
     assert "Viagem" in text
     assert "Dia mais apertado: 12/12, saldo de -R$ 200,00" in text
     assert "coberto pelos limites" in text
+
+
+def test_should_open_each_bill_of_the_cash_flow_into_confirmed_and_expected() -> None:
+    text = render_text(render_cash_flow(flow(date(2026, 12, 10), date(2027, 1, 31))))
+
+    assert "Situação" in text
+    assert "confirmado + esperado" in text
+    assert "já lançado no cartão" in text
+    assert "+ YouTube (01/12)" in text
+
+
+def test_should_render_bill_forecasts_with_their_expected_items() -> None:
+    text = render_text(render_bill_forecasts(forecasts(date(2026, 12, 10), date(2027, 1, 31))))
+
+    assert "Faturas: confirmado e esperado" in text
+    assert "Nubank Gold (fatura jan/2027)" in text
+    assert "+ iCloud (01/01)" in text
+    assert "233,80" in text
+    assert '"total": "233.80"' in dump_json(forecasts(date(2026, 12, 10), date(2027, 1, 31)))
+
+
+def test_should_show_in_the_painel_what_is_confirmed_and_what_is_expected() -> None:
+    painel = build(date(2026, 12, 10))
+    bills = forecasts(date(2026, 12, 10), date(2027, 1, 31))
+
+    text = render_text(render_painel(painel, datetime(2026, 12, 10, 8, 0), datetime(2026, 12, 10, 9, 0), bills))
+
+    assert "Situação" in text
+    assert "esperado" in text
+    assert "Faturas: confirmado e esperado" in text
 
 
 def test_should_say_when_a_simulated_purchase_does_not_fit() -> None:

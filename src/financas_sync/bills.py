@@ -149,9 +149,14 @@ def anticipated_installments(transactions: list[Transaction]) -> set[str]:
     return anticipated
 
 
-def card_due_date(card: CardConfig, on: date) -> date:
-    """Due date of the bill that a charge made on `on` falls in."""
+def card_closing_month(card: CardConfig, on: date) -> str:
+    """Closing month of the bill that a charge made on `on` falls in."""
     year, month_number = on.year, on.month
     if on.day > card.closing_day:
         year, month_number = (year + 1, 1) if month_number == 12 else (year, month_number + 1)
-    return due_date_for(f"{year:04d}-{month_number:02d}", card.due_day, card.closing_day)
+    return f"{year:04d}-{month_number:02d}"
+
+
+def card_due_date(card: CardConfig, on: date) -> date:
+    """Due date of the bill that a charge made on `on` falls in."""
+    return due_date_for(card_closing_month(card, on), card.due_day, card.closing_day)
