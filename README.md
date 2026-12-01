@@ -2,12 +2,38 @@
 
 Finanças pessoais a partir do Open Finance (Meu Pluggy). Puxa contas, cartões, transações, faturas, investimentos e empréstimos dos bancos conectados, guarda num SQLite local e responde no terminal: quanto ainda dá pra gastar no mês, o que falta acontecer, gasto por categoria contra o limite e como estão as faturas.
 
+## Por que existe
+A ferramenta nasceu dentro de um "Segundo Cérebro": um vault de notas em Markdown (aberto no Obsidian) operado com o Claude Code, onde ficam tarefas, faculdade, trabalho e finanças. No financeiro, o problema era sempre o mesmo: planilha e conta à mão erram, e o banco já sabe quase tudo. Então a divisão ficou assim:
+
+- **O banco diz o que aconteceu.** Saldos, compras, parcelas e faturas vêm do Open Finance, pelo Meu Pluggy (gratuito pra uso pessoal). Ninguém lança gasto à mão.
+- **O plano diz o que vai acontecer.** Renda, contas fixas, assinaturas, gastos planejados, reserva e limites por categoria ficam num `planejamento.toml`, dentro do vault.
+- **A ferramenta cruza os dois.** Casa cada item do plano com a transação real que o pagou, mostra o que falta acontecer e responde "quanto posso gastar?", "vou ficar no vermelho em algum dia?" e "dá pra parcelar isso?".
+- **O Claude conversa por cima.** Todo comando tem `--json`; uma skill do Claude Code ensina a responder perguntas de dinheiro só com os números dos comandos, nunca com conta de cabeça. Os resumos do mês e do plano são escritos direto nas notas do vault.
+
+## Como funciona
+```mermaid
+flowchart LR
+    B[Bancos] -->|Open Finance| MP[Meu Pluggy]
+    MP -->|API Pluggy| S[financas sync]
+    S --> DB[(data/financas.db<br/>SQLite)]
+    P[planejamento.toml<br/>categorias.toml<br/>revisoes.toml] --> C
+    DB --> C[painel · faturas · fluxo<br/>projecao · simular]
+    C --> T[terminal]
+    C --> J[--json pro Claude]
+    C --> N[notas do vault<br/>entre marcadores]
+```
+
+- O `sync` roda sozinho a cada 6 horas (no Windows, uma tarefa do Agendador chamando `pythonw -m financas_sync sync`; no Linux ou macOS, um cron faz o mesmo). Os comandos de leitura usam só o banco local, então respondem na hora e sem rede.
+- O mapa dos módulos está em [docs/arquitetura.md](docs/arquitetura.md). O que aprendemos sobre os dados que o Pluggy devolve (sinais, faturas, parcelas, pegadinhas) está em [docs/dados-do-pluggy.md](docs/dados-do-pluggy.md). Um exemplo de skill do Claude Code que usa a ferramenta está em [docs/skill-financas.md](docs/skill-financas.md).
+
 ## Setup
 1. Conectar os bancos em https://meu.pluggy.ai.
 2. Em https://dashboard.pluggy.ai: Applications > sua aplicação > Demo > Connect Account > MeuPluggy. Cada banco vira um item; copiar o id de cada um em "Connected Items".
 3. `cp .env.example .env` e preencher Client ID, Client Secret e os itemIds.
 4. Copiar `planejamento.toml.example` e `categorias.toml.example` (sem o `.example`) pra pasta de configuração e preencher. A pasta é a do `FINANCAS_CONFIG_DIR` no `.env` (padrão: a raiz do projeto). Os TOMLs ficam fora do git.
 5. `python -m venv .venv` e `.venv/Scripts/python.exe -m pip install -e ".[dev]"`.
+6. Rodar `financas sync` uma vez à mão (puxa 12 meses) e depois agendar (veja "Como funciona").
+7. Pra usar com um vault: apontar o `FINANCAS_CONFIG_DIR` pra uma pasta dentro dele (por exemplo `<vault>/pessoal/financeiro/config`). O `mes --gravar` e o `plano --gravar` escrevem na pasta-mãe dessa (`<vault>/pessoal/financeiro/`).
 
 ## Uso
 ```
@@ -83,3 +109,14 @@ Os TOMLs são validados ao carregar: seção ou campo desconhecido (erro de digi
 - A autorização do Meu Pluggy vale 1 ano. O Client Secret vale 180 dias (informe a validade em `PLUGGY_SECRET_EXPIRES_AT`). O Meu Pluggy atualiza os dados a cada 24h. O `status` e o topo do painel avisam 30 dias antes de vencer, com conexão quebrada ou com dados de mais de 48h.
 - Chamadas ao Pluggy são repetidas até 3 vezes (espera de 1s e 2s) em 429, 5xx e falha de rede.
 - O banco local tem versão de schema (`schema_version` na tabela `meta`) e migra sozinho ao abrir. Cada transação guarda o JSON bruto do Pluggy (coluna `raw`), pra reprocessar sem resync.
+
+## Limitações conhecidas
+Achadas no uso real e ainda abertas. A regra do projeto: toda lacuna de dado que o Open Finance poderia responder vira melhoria, com teste.
+- **Parcelas futuras que o banco não manda.** Alguns bancos trazem as parcelas futuras de uma compra parcelada e outros só mostram cada parcela quando ela é lançada. Às vezes o mesmo banco traz as futuras de uma compra e não de outra. Hoje isso se contorna com um item no `planejamento.toml`; o plano é deduzir as parcelas restantes pelo `installmentNumber`/`totalInstallments` e avisar quando faltarem.
+- **Gasto planejado vencido sai do fluxo do mês seguinte.** Um item sem `padrao` que passa da data sem `confirmar` some do `fluxo` quando o mês vira, em vez de seguir como atrasado.
+- **Cartão `legado` fica de fora da categorização.** Ele entra só pela fatura, então uma compra nova nele não aparece na lista "a revisar" nem no gasto por categoria.
+- **Fatura fechada não é conferida com o total do banco.** As transações marcadas com o `billForecastDate` de uma fatura nem sempre somam o total que o banco informa pra ela. Falta um aviso quando a conta não fecha.
+
+## Privacidade
+- Credenciais (`.env`), o banco local (`data/`) e os TOMLs com o plano e as regras ficam fora do git. Os `.example` mostram o formato com dados fictícios.
+- Os testes usam só nomes e valores fictícios. A trava é o `tests/test_privacidade.py`: ele lê uma lista de padrões proibidos de `.dados-pessoais` (uma regex por linha, também fora do git) e falha se algum arquivo versionado tiver um deles. Sem o arquivo, o teste é pulado. Vale criar o seu com seus nomes, os de quem te manda Pix, os finais dos cartões e o que mais não deve sair da sua máquina.

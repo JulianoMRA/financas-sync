@@ -1,0 +1,36 @@
+# O que aprendemos sobre os dados do Pluggy
+
+Notas de uso real com três bancos (um banco tradicional, Inter e Nubank) conectados pelo Meu Pluggy. Nem tudo está na documentação oficial, e algumas coisas mudam de banco pra banco.
+
+## Conexão
+- O Meu Pluggy é gratuito pra uso pessoal (até 5 conexões). Cada banco conectado vira um item; o `itemId` de cada um vai no `.env`.
+- A autorização vale 1 ano. O Client Secret vale 180 dias e não avisa sozinho: guarde a validade em `PLUGGY_SECRET_EXPIRES_AT`.
+- O Meu Pluggy atualiza os dados uma vez a cada 24 horas, e não dá pra forçar. O "dados de" do painel é a hora dessa atualização, não a do sync. Sincronizar mais vezes só pega a atualização mais cedo.
+- Transações vêm de `GET /v2/transactions`, com cursor. O `/transactions` antigo responde 410 pra aplicações novas.
+
+## Sinais e valores
+- Na conta, negativo é saída. No cartão, positivo é compra e negativo é pagamento ou estorno.
+- O `balance` do cartão é o limite usado, incluindo parcelas futuras. Não é a fatura.
+- Compra internacional: o `amount` vem na moeda da compra. O valor em reais está no `amountInAccountCurrency`, quando o `currencyCode` não é BRL. O IOF chega como transação separada no dia seguinte.
+- Transação pendente pode mudar de id quando é lançada. Por isso o sync reescreve a janela inteira de cada conta.
+
+## Faturas
+- `creditCardMetadata.billForecastDate` é o mês do **fechamento** da fatura. Com fechamento no dia 24 e vencimento no dia 1, a fatura "de novembro" vence em 1º de dezembro.
+- O pagamento da fatura anterior aparece com o `billForecastDate` da fatura nova: descontar antes de somar a fatura aberta.
+- Quem adianta pagamento de fatura vê o total líquido. Antes de tirar conclusão sobre gasto a partir do valor da fatura, conferir se houve adiantamento.
+- Nem sempre as transações marcadas com o `billForecastDate` de uma fatura fechada somam o total que o banco informa pra ela. Já vimos duas parcelas seguidas da mesma compra marcadas na mesma fatura.
+
+## Parcelas
+- `installmentNumber` e `totalInstallments` dizem qual parcela é.
+- **Nubank:** só mostra cada parcela quando ela é lançada, no dia do fechamento. As futuras não existem na API.
+- **Inter:** costuma trazer as parcelas futuras (datadas com a data da compra e marcadas pra fatura em que vão cair), mas não sempre. Já vimos uma compra em 12x em que só a 1/12 apareceu.
+- Antecipação no Nubank: as parcelas antecipadas entram uma a uma na fatura atual, com os descontos de antecipação como créditos separados.
+- Estorno de compra parcelada também vem parcelado: cada parcela estornada anula a parcela correspondente.
+
+## Categorias e contraparte
+- O Pluggy categoriza em inglês ("Eating out", "Shopping", "Transfers"...). Algumas categorias são genéricas demais pra decidir sozinho ("Transfers", "Donations", "Digital services") e vão pra revisão.
+- Em Pix, o nome de quem paga ou recebe vem em `paymentData` e é o que as regras usam pra reconhecer mesada, reembolso ou salário.
+- Muitas compras no cartão não trazem nome de loja nem CNPJ. Intermediários de pagamento (gateways) aparecem com o nome do intermediário; só o dono do cartão sabe o que foi.
+
+## Investimentos
+- Caixinhas do Nubank aparecem como investimento `FIXED_INCOME` / CDB. Na conta, o resgate aparece como "Resgate RDB". Nas movimentações, `BUY` é aplicação e `SELL` é resgate.
