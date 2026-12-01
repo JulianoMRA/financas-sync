@@ -97,3 +97,54 @@ def test_should_ingest_items_investments_and_raw_transactions(tmp_path: Path) ->
     assert [investment.balance for investment in store.investments()] == [Decimal("420.76")]
     assert store.raw_transaction("tx-1") == raw_transaction
     store.close()
+
+
+def test_should_fill_the_bill_of_stored_transactions_from_their_raw_json(tmp_path: Path) -> None:
+    path = tmp_path / "v2.db"
+    connection = sqlite3.connect(path)
+    connection.executescript(LEGACY_SCHEMA)
+    connection.executescript(
+        """
+        ALTER TABLE transactions ADD COLUMN raw TEXT;
+        CREATE TABLE items (id TEXT PRIMARY KEY, connector TEXT, status TEXT, execution_status TEXT,
+            last_updated_at TEXT, consent_expires_at TEXT);
+        CREATE TABLE investments (id TEXT PRIMARY KEY, item_id TEXT, name TEXT, kind TEXT, subtype TEXT,
+            balance TEXT, status TEXT, due_date TEXT);
+        INSERT INTO meta VALUES ('schema_version', '2');
+        INSERT INTO transactions VALUES ('card-tx', 'card-1', '2026-11-10', 'Uber', '12.00', NULL, NULL, '2026-11', NULL, NULL, NULL,
+            '{"id": "card-tx", "creditCardMetadata": {"billId": "bill-9"}}');
+        """
+    )
+    connection.close()
+
+    store = Store(path)
+
+    assert {transaction.id: transaction.bill_id for transaction in store.transactions()} == {"old-tx": None, "card-tx": "bill-9"}
+    store.close()
+
+
+def test_should_store_the_bill_of_each_synced_card_transaction(tmp_path: Path) -> None:
+    store = Store(tmp_path / "test.db")
+    item = ItemData(
+        item={"id": "item-1"},
+        accounts=[
+            AccountData(
+                account={"id": "card-1", "type": "CREDIT", "name": "GOLD", "number": "1111", "balance": 10},
+                transactions=[
+                    {
+                        "id": "tx-1",
+                        "accountId": "card-1",
+                        "date": "2026-11-10T03:00:00.000Z",
+                        "amount": 10,
+                        "creditCardMetadata": {"billForecastDate": "2026-11", "billId": "bill-1"},
+                    }
+                ],
+                bills=[],
+            )
+        ],
+    )
+
+    ingest(store, [item], date(2026, 11, 1), date(2026, 11, 26))
+
+    assert [transaction.bill_id for transaction in store.transactions()] == ["bill-1"]
+    store.close()

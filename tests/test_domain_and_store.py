@@ -36,6 +36,19 @@ def test_should_normalize_card_transaction_with_installment_and_bill_month() -> 
     assert transaction.amount == Decimal("11.40")
     assert transaction.bill_month == "2027-01"
     assert (transaction.installment_number, transaction.total_installments) == (3, 4)
+    assert transaction.bill_id is None
+
+
+def test_should_keep_the_bill_a_posted_card_transaction_belongs_to() -> None:
+    raw = {
+        "id": "tx-1",
+        "accountId": "card-1",
+        "date": "2026-11-07T13:47:54.000Z",
+        "amount": 11.4,
+        "creditCardMetadata": {"billForecastDate": "2026-11", "billId": "bill-9"},
+    }
+
+    assert transaction_from_json(raw).bill_id == "bill-9"
 
 
 def test_should_take_amount_in_reais_when_purchase_is_in_foreign_currency() -> None:
